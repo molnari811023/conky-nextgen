@@ -63,6 +63,17 @@ A complete, lightweight desktop panel and system tray solution built on Conky Ne
   - **X11:** Native XEmbed (`_NET_SYSTEM_TRAY_S<screen>`) tray embedded directly into the Conky panel.
   - Launch & stop scripts: `./panel_systray/start_panel.sh` and `./panel_systray/stop_panel.sh`.
 
+## Experimental: Baobab-Style Hierarchical Drawers (`sunburst` & `treemap`)
+
+> **Status: Experimental / Early Preview** — Both `lua/draw/sunburst.lua` and `lua/draw/treemap.lua` are brand-new draw modules and are not yet extensively tested across all environments and edge cases.
+
+- **Sunburst Ring Chart (`lua/draw/sunburst.lua`):**
+  - Hierarchical radial ring chart inspired by GNOME Baobab, featuring angle-interpolated color wheel, depth darkening, outer `continued` indicator arcs, hover subtips, scroll-wheel depth zoom, multi-level click drill-down, and optional `reset_on_window_leave`.
+- **Treemap Chart (`lua/draw/treemap.lua`):**
+  - Hierarchical rectangular treemap supporting both Baobab's alternating `slice` layout and `squarified` layout, position-based color wheel, auto-fitted leaf labels, floating hover tooltips, scroll-wheel depth zoom, and multi-level drill-down.
+- **Generic & Designer-Ready:**
+  - Both modules accept any hierarchical Lua table or `data()` callback (disk usage, iOS storage, telemetry) with no hardcoded shell scripts, and are exposed as configurable `sunburst` and `treemap` widget types in `nextgen-designer`.
+
 ## Mobile & Ecosystem Integration: Apple iOS & Google Android
 
 Conky NextGen extends system monitoring beyond desktop hardware, integrating mobile telemetry directly into your desktop environment.

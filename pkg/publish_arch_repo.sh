@@ -50,7 +50,7 @@ for k in $(printf '%s\n' "${!LATEST_PKG[@]}" | sort); do
 done
 
 rm -rf "$STAGE_DIR"
-if ! GIT_TERMINAL_PROMPT=0 git clone "$GH_URL" "$STAGE_DIR" 2>/dev/null; then
+if ! GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$GH_URL" "$STAGE_DIR" 2>/dev/null; then
     mkdir -p "$STAGE_DIR"
     git -C "$STAGE_DIR" init -b main
     git -C "$STAGE_DIR" remote add origin "$GH_URL"
