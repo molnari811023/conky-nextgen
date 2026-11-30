@@ -74,6 +74,27 @@ A complete, lightweight desktop panel and system tray solution built on Conky Ne
 - **Generic & Designer-Ready:**
   - Both modules accept any hierarchical Lua table or `data()` callback (disk usage, iOS storage, telemetry) with no hardcoded shell scripts, and are exposed as configurable `sunburst` and `treemap` widget types in `nextgen-designer`.
 
+## Design Inspirations & Architecture
+
+Conky NextGen combines ideas from several standalone Linux desktop tools into a single modular Lua/Cairo framework — without pulling them in as runtime dependencies:
+
+* **Awesome WM & Ironbar** — Inspired the X11/Wayland desktop panel (`panel_systray`), tasklist, system tray bridge, and the XDG-compliant Start menu (`apps.lua`, respecting local `~/.local/share/applications` overrides).
+* **GNOME DING (Desktop Icons NG)** — Desktop-pinning behavior so widgets behave like native desktop elements across X11 and Wayland compositors.
+* **KDE Plasma (`kdeglobals` / Breeze)** — Live desktop color-scheme synchronization (`lua/core/plasma.lua`) and adaptive SVG icon theming.
+* **Kodi Open-Meteo Addon** — Multi-source weather, astronomy, air-quality, and radar-tile data pipeline, plus the lightweight Lua `get_tr` translation helper (replacing runtime gettext bindings).
+* **Neovim** — Strict Lua module separation (`lua/core/`, `lua/draw/`, `lua/hardware/`, `lua/iphone/`, `lua/tether/`, etc.) with thin facade entrypoints.
+* **GNOME Baobab & KDE Filelight** — Hierarchical `sunburst` and `treemap` Cairo drawers *(Experimental)* paired with safe filesystem traversal that skips unreadable paths and virtual filesystems.
+
+### Optional Ecosystem & Telemetry Backends
+
+When enabled, specialized fetchers integrate with external CLI/API tools cleanly via cached JSON/IPC:
+
+* **`gogcli` (`fetch_google.sh` / `gog_open_mail.sh`)** — Google Workspace / Gmail / Calendar integration.
+* **`pyicloud` & `libimobiledevice` / `usbmuxd`** — Apple iCloud, Find My iOS GPS, iCloud storage, and wired USB iPhone telemetry (`ipheth`, battery, negotiated USB speed).
+* **`tetherd` (`tetherd.sock` / `lua/tether/`)** — Wireless Apple Continuity daemon for live AirPods battery levels, cellular signal bars, unread iMessage/SMS counts, and active call status.
+* **`googlefindmytools`** — Google Find My Device (Android) E2EE location telemetry *(WIP)*.
+* **`cava`, `playerctl` & `vnstat`** — Real-time audio spectrum visualizer, MPRIS media/lyrics sync, and historical network traffic stats.
+
 ## Mobile & Ecosystem Integration: Apple iOS & Google Android
 
 Conky NextGen extends system monitoring beyond desktop hardware, integrating mobile telemetry directly into your desktop environment.
