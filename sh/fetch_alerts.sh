@@ -23,6 +23,19 @@
 # **Environment/requirements:** needs common.sh (curl_cmd, log, TMP_DIR)
 # and an existing $TMP_DIR/city.json
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_alerts.sh
+
+Download the MeteoAlarm Atom weather alert feed for the country in
+$TMP_DIR/city.json into $TMP_DIR/alerts.xml.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

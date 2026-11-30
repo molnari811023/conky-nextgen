@@ -22,6 +22,18 @@
 # **Environment/requirements:** needs `gog` and `firefox`; optional
 # GOG_KEYRING_PASSWORD override
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: gog_open_mail.sh <MESSAGE_OR_THREAD_ID>
+
+Resolve a Gmail thread/message URL via `gog` and open it in the default browser.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 export GOG_KEYRING_BACKEND=file
 export GOG_KEYRING_PASSWORD="${GOG_KEYRING_PASSWORD:-conky-google-dashboard}"
 GOG_BIN="${GOG_BIN:-/usr/bin/gog}"

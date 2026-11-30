@@ -25,6 +25,19 @@
 # **Environment/requirements:** standard /proc userland tools
 #}}}
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: conky_check.sh
+
+List all running Conky processes with PID, PPID, state, start time, command
+line, and designer preview PID info.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 echo "=== Conky processes ==="
 found=0
 for pid in /proc/[0-9]*; do

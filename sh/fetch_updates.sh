@@ -23,6 +23,19 @@
 # **Environment/requirements:** Arch Linux with pacman, checkupdates,
 # vercmp, curl and jq
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_updates.sh
+
+Count available Arch Linux repository updates (checkupdates) and AUR updates,
+writing "<repo> <aur>" to $TMP_DIR/updates.txt.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 require_cmds() { local m=0; for c in "$@"; do command -v "$c" >/dev/null 2>&1 || { echo "[error] Missing: $c"; m=1; }; done; [ "$m" -eq 1 ] && exit 1; }
 require_cmds curl jq pacman vercmp checkupdates
 

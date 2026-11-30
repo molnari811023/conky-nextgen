@@ -26,6 +26,22 @@
 # python3, common.sh (curl_cmd, log, TMP_DIR) and an existing
 # $TMP_DIR/city.json
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_maps.sh [ZOOM]
+
+Download 3x3 OSM, temperature, radar and wind map tiles around the city in
+$TMP_DIR/city.json and stitch them into $TMP_DIR/{osm,temp,rain,wind}_big.png.
+
+Arguments:
+  ZOOM          Tile zoom level clamped to 5..7 (default: 7)
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

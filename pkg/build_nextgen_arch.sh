@@ -152,13 +152,13 @@ optdepend = python-pyicloud: Apple iCloud & Find My iOS live telemetry (bundles 
 optdepend = googlefindmytools-git: Google Find My Device (Android) live telemetry
 optdepend = usbmuxd: iOS USB communication daemon for local cable telemetry
 optdepend = libimobiledevice: iOS USB device querying and battery telemetry
-install = .INSTALL
 EOF
 
 # Install-time notice and conflict resolution guide
 cp "$SCRIPT_DIR/aur/conky-nextgen.install" "$STAGE_DIR/.INSTALL"
 
 echo "==> [5/5] Compressing Arch .pkg.tar.zst package..."
+find "$STAGE_DIR/usr" -type d -exec chmod 755 {} +
 (
     cd "$STAGE_DIR"
     tar --zstd --owner=0 --group=0 --numeric-owner -cf "$PKG_FILE" .PKGINFO .INSTALL usr

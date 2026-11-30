@@ -228,6 +228,20 @@ def _infer_item_height(item):
             return int(item.get("row_h") or 20) * 9 + 30
         except (TypeError, ValueError):
             return 210
+    if t == "sunburst":
+        try:
+            ir = int(item.get("inner_radius") or 48)
+            md = int(item.get("max_depth") or 4)
+            rw = int(item.get("ring_width") or 28)
+            rg = int(item.get("ring_gap") or 2)
+            return (ir + md * (rw + rg)) * 2
+        except (TypeError, ValueError):
+            return 240
+    if t == "treemap":
+        try:
+            return int(item.get("h") or item.get("height") or 300)
+        except (TypeError, ValueError):
+            return 300
     if t == "line":
         return 10
     if t == "background":

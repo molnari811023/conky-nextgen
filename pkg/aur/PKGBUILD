@@ -46,6 +46,7 @@ optdepends=(
   'googlefindmytools-git: Google Find My Device (Android) live telemetry'
   'usbmuxd: iOS USB communication daemon for local cable telemetry'
   'libimobiledevice: iOS USB device querying and battery telemetry'
+  'gvfs-afc: iOS app documents storage, DCIM, and app icon discovery via GVFS'
 )
 
 install=conky-nextgen.install

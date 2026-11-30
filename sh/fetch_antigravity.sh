@@ -18,6 +18,19 @@
 #
 # Writes output to $TMP_DIR/antigravity.json (and copies to ~/.conky/tmp/antigravity.json).
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_antigravity.sh
+
+Analyze local Antigravity CLI transcripts (~/.gemini/antigravity-cli/brain/)
+and write usage/token/tool telemetry to $TMP_DIR/antigravity.json.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

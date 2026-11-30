@@ -27,6 +27,19 @@
 #   A change-cache skips rewriting when title/artist/status/art are unchanged.
 #}}}
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_nowplaying.sh
+
+Detect active media player (playerctl, cmus, mpd, moc) and write track metadata
+plus cover art to $TMP_DIR/nowplaying.json and $TMP_DIR/album_art.png.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 [ -n "$_FETCH_NOWPLAYING" ] && return || _FETCH_NOWPLAYING=1
 
 fetch_nowplaying() {

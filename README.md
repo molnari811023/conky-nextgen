@@ -251,6 +251,10 @@ Every root-level `.conf` file starts the matching `.lua` widget. The complete su
 |:---:|:---:|:---:|
 | ![Current weather](screenshots/weather.png) | ![Hourly forecast](screenshots/weather_view_1.png) | ![Daily forecast](screenshots/weather_view_2.png) |
 
+| Sunburst (`lua/draw/sunburst.lua`) | Treemap (`lua/draw/treemap.lua`) |
+|:---:|:---:|
+| ![Sunburst](screenshots/sunburst.png) | ![Treemap](screenshots/treemap.png) |
+
 ![Designer](screenshots/designer.png)
 
 ## Engine Highlights: Plasma Theme, Interactive Groups & Jobs

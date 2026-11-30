@@ -224,6 +224,11 @@ local function infer_item_height(item)
     if t == "background" then return 0 end
     if t == "line" then return 10 end
     if t == "arc" then return (item.r or 30) end
+    if t == "sunburst" then
+        local r = (item.inner_radius or 42) + (item.max_depth or 4) * ((item.ring_width or 22) + (item.ring_gap or 2))
+        return r * 2
+    end
+    if t == "treemap" then return (item.h or item.height or 340) end
     return 30
 end
 
@@ -337,6 +342,8 @@ function conky_core_main()
             calendar   = draw_calendar,
             clock      = draw_clock,
             arc        = draw_arc,
+            sunburst   = draw_sunburst,
+            treemap    = draw_treemap,
             lyrics     = draw_lyrics,
             spectrum   = draw_spectrum,
         }

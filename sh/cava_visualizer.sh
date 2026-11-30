@@ -18,6 +18,22 @@
 #    ./sh/cava_visualizer.sh status  — check if it's running
 #}}}
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: cava_visualizer.sh {start|stop|status}
+
+Manage the background `cava` audio spectrum daemon writing latest frames to
+$TMP_DIR/cava_bars.txt for visualizer.lua.
+
+Commands:
+  start         Start cava in background if not already running (default)
+  stop          Stop running cava instance
+  status        Check if cava is running
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 CONKY_DIR="$(readlink -f "$SCRIPT_DIR/..")"
 

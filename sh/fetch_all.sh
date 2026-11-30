@@ -25,6 +25,31 @@
 # **Environment/requirements:** depends on common.sh and the sourced
 # fetch scripts
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_all.sh [TARGET | CITY]
+
+Run all Conky NextGen background fetchers or a single target.
+
+Targets:
+  all           Run weather, alerts, maps, nowplaying, then google, icloud,
+                antigravity, network and updates in parallel (default)
+  weather       Run fetch_weather
+  alerts        Run fetch_alerts
+  map [ZOOM]    Run fetch_maps (zoom 5..7, default: 7)
+  nowplaying    Run fetch_nowplaying
+  network       Run ping and ipinfo in parallel
+  google        Run fetch_google
+  icloud        Run fetch_icloud
+  antigravity   Run fetch_antigravity
+  <CITY>        Fetch weather for the specified city name
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 source "$_SCRIPT_DIR/fetch_weather.sh"

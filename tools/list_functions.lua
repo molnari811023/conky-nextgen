@@ -34,9 +34,11 @@ local function list_functions_in_file(path)
     local global_funcs = {}
 
     local f = io.open(path, "r")
-    if not f then return local_funcs, global_funcs end
+    if not f then return local_funcs, global_funcs, 0 end
     local text = f:read("*a") or ""
     f:close()
+
+    local _, line_count = text:gsub("\n", "\n")
 
     -- local function foo(  (%s also matches newlines, so multi-line params work)
     for fn in text:gmatch("local%s+function%s+([%w_]+)%s*%(") do
@@ -63,7 +65,7 @@ local function list_functions_in_file(path)
     for fn in pairs(seen) do g2[#g2 + 1] = fn end
     table.sort(g2)
 
-    return l2, g2
+    return l2, g2, line_count
 end
 
 local function scan_dir(dir, out)
@@ -74,8 +76,8 @@ local function scan_dir(dir, out)
             if attr and attr.mode == "directory" then
                 scan_dir(full, out)
             elseif file:match("%.lua$") then
-                local lf, gf = list_functions_in_file(full)
-                out[#out + 1] = { path = full, local_funcs = lf, global_funcs = gf }
+                local lf, gf, lines = list_functions_in_file(full)
+                out[#out + 1] = { path = full, local_funcs = lf, global_funcs = gf, lines = lines }
             end
         end
     end
@@ -86,9 +88,9 @@ local files = {}
 scan_dir(root, files)
 table.sort(files, function(a, b) return a.path < b.path end)
 
-local total_l, total_g = 0, 0
+local total_l, total_g, total_lines = 0, 0, 0
 for _, e in ipairs(files) do
-    print("\n" .. c("bold", c("cyan", "=== " .. e.path .. " ===")))
+    print("\n" .. c("bold", c("cyan", string.format("=== %s (%d lines) ===", e.path, e.lines))))
     print("  " .. c("green", "GLOBAL FUNCTIONS:"))
     if #e.global_funcs == 0 then
         print("    " .. c("dim", "(no global function)"))
@@ -105,7 +107,7 @@ for _, e in ipairs(files) do
             print("    " .. c("yellow", "- " .. fn))
         end
     end
-    total_l, total_g = total_l + #e.local_funcs, total_g + #e.global_funcs
+    total_l, total_g, total_lines = total_l + #e.local_funcs, total_g + #e.global_funcs, total_lines + e.lines
 end
 
 -- Duplicated global functions across files (name defined in more than one)
@@ -133,4 +135,16 @@ else
     end
 end
 
-print("\n" .. c("bold", string.format("%d files, %d global, %d local functions", #files, total_g, total_l)))
+local by_lines = {}
+for _, e in ipairs(files) do by_lines[#by_lines + 1] = e end
+table.sort(by_lines, function(a, b)
+    if a.lines ~= b.lines then return a.lines > b.lines end
+    return a.path < b.path
+end)
+
+print("\n" .. c("bold", c("cyan", "FILES BY LINE COUNT:")))
+for _, e in ipairs(by_lines) do
+    print(string.format("  %5d  %s", e.lines, e.path))
+end
+
+print("\n" .. c("bold", string.format("%d files, %d lines, %d global, %d local functions", #files, total_lines, total_g, total_l)))

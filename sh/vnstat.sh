@@ -10,6 +10,19 @@
 
 # Required tools: vnstat, jq, bc, awk, grep, date
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: vnstat.sh [INTERFACE]
+
+Read vnStat traffic statistics for INTERFACE (or auto-detected active
+interface) and write JSON data for vnstat.lua.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 CONKY_DIR="$(readlink -f "$SCRIPT_DIR/..")"
 

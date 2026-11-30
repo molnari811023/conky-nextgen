@@ -26,6 +26,22 @@
 # **Environment/requirements:** needs common.sh (curl_cmd, urlencode, log,
 # TMP_DIR). Optional WEATHER_LANG env var (default en)
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_weather.sh [CITY]
+
+Geocode CITY (default: Vienna) via Open-Meteo and fetch forecast, air quality,
+sun and moon data into $TMP_DIR/*.json.
+
+Environment:
+  WEATHER_LANG  Geocoding language code (default: en)
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

@@ -30,6 +30,27 @@
 # GOG_KEYRING_PASSWORD, GOG_ACCOUNT, GOOGLE_CALENDAR_DAYS,
 # GOOGLE_GMAIL_MAX, GOOGLE_TASKS_MAX, GOOGLE_MEET_CODE
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_google.sh
+
+Fetch Gmail, Calendar, Tasks, Contacts, Drive, YouTube and Meet data via `gog`
+into $TMP_DIR/*.json.
+
+Environment:
+  GOG_ACCOUNT            Target Google account email
+  GOG_KEYRING_BACKEND    Keyring backend (default: file)
+  GOG_KEYRING_PASSWORD   Keyring password
+  GOOGLE_CALENDAR_DAYS   Days ahead for calendar events
+  GOOGLE_GMAIL_MAX       Max Gmail messages to fetch
+  GOOGLE_TASKS_MAX       Max Tasks to fetch
+
+Options:
+  -h, --help             Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

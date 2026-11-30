@@ -70,7 +70,10 @@ def generate_lua_entry(item, theme_defaults=None):
         elif isinstance(val, RawLua):
             lines.append(f"    {key} = {val},")
         elif isinstance(val, str):
-            lines.append(f'    {key} = "{_lua_escape(val)}",')
+            if key in ("data", "palette", "on_drill", "on_click", "on_hover") and val.strip():
+                lines.append(f"    {key} = {val.strip()},")
+            else:
+                lines.append(f'    {key} = "{_lua_escape(val)}",')
         elif isinstance(val, list):
             parts = []
             for v in val:

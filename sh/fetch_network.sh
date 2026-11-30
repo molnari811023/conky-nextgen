@@ -22,6 +22,19 @@
 # **Environment/requirements:** needs common.sh (curl_cmd, TMP_DIR) and
 # the system `ping` command
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_network.sh
+
+Run ping probe (1.1.1.1) and ipinfo.io lookup in parallel, writing
+$TMP_DIR/network_ping.json and $TMP_DIR/network_ip.json.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

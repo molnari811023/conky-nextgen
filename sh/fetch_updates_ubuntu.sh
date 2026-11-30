@@ -13,6 +13,19 @@
 # ("<total> <security>") to $TMP_DIR/updates.txt.
 #}}}
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_updates_ubuntu.sh
+
+Count available Ubuntu/Debian package and security updates, writing
+"<total> <security>" to $TMP_DIR/updates.txt.
+
+Options:
+  -h, --help    Show this help message and exit
+EOF
+	exit 0
+fi
+
 SCRIPT_DIR="$(dirname "$(readlink -f "$0")")"
 CONKY_DIR="$(readlink -f "$SCRIPT_DIR/..")"
 

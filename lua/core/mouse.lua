@@ -55,7 +55,8 @@ corresponding MOUSE_* action callbacks, and writes a debug log.
 --   `MOUSE_CTRL_CLICK/SHIFT_CLICK/ALT_CLICK` — action callbacks
 --}}}
 
-local dbg_file = io.open("/tmp/conky_mouse.log", "w")
+_MOUSE_DEBUG = _MOUSE_DEBUG or false
+local dbg_file = nil
 
 local last_hovered_group = nil
 
@@ -141,6 +142,12 @@ local function run_drag_action(fn, item, event)
 end
 
 local function log(msg)
+    if not (_MOUSE_DEBUG or os.getenv("CONKY_MOUSE_DEBUG") == "1") then
+        return
+    end
+    if not dbg_file then
+        dbg_file = io.open("/tmp/conky_mouse.log", "w")
+    end
     if dbg_file then
         dbg_file:write(os.date("%H:%M:%S") .. " " .. msg .. "\n")
         dbg_file:flush()
@@ -212,7 +219,13 @@ local function hit_test(ex, ey)
             local iw = val(item.w, val(item.width, 100))
             local ih = val(item.h, val(item.height, 0))
             if ih == 0 or ih == nil then
-                ih = (item.radius and item.radius * 2) or 20
+                if item.type == "sunburst" then
+                    local r = (item.inner_radius or 42) + (item.max_depth or 4) * ((item.ring_width or 22) + (item.ring_gap or 2))
+                    iw = (item.w or item.width) or (r * 2)
+                    ih = r * 2
+                else
+                    ih = (item.radius and item.radius * 2) or 20
+                end
             end
             if item.type == "background" then
                 local bw = val(item.w, val(item.width, 0))
@@ -464,6 +477,9 @@ local function on_event(event)
                 log("hover in item")
                 call_action(hovered.hover, event)
             end
+        end
+        if hovered and hovered.hover_move then
+            call_action(hovered.hover_move, event)
         end
         local new_group = get_group_at(event.x, event.y)
         if new_group ~= last_hovered_group then

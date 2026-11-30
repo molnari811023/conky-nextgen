@@ -23,6 +23,25 @@
 # - `./sh/fetch_icloud.sh --auth ID`  — interactive Apple ID + 2FA login & cookie save
 # - `./sh/fetch_icloud.sh --sound [i]`— play Find My sound on device index i (default 1)
 #}}}
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]] && [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+	cat <<'EOF'
+Usage: fetch_icloud.sh [OPTIONS]
+
+Fetch Apple iCloud storage, Find My devices, GPS reverse-geocode, street map,
+and iCloud calendar/reminders into $TMP_DIR/icloud.json and iphone_map.png.
+
+Options:
+  (no args)         Normal background fetch (uses smart GPS cache)
+  --force           Force fresh Find My locate, reverse-geocode & map tiles
+  --auth [APPLE_ID] Interactive Apple ID + 2FA login and save session cookies
+  --sound [INDEX]   Play Find My sound on device INDEX (default: 1)
+  --map LAT LON [Z] Build 3x3 OSM street map PNG for coordinates (zoom default: 16)
+  --drive           List iCloud Drive root directory contents
+  -h, --help        Show this help message and exit
+EOF
+	exit 0
+fi
+
 _SCRIPT_DIR="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 source "$_SCRIPT_DIR/common.sh"
 

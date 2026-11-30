@@ -101,32 +101,3 @@ function read_num(path)
 	local v = read_file(path)
 	return tonumber(v and v:match("(%d+)"))
 end
-
-local source = debug.getinfo(1, "S").source:sub(2)
-local conky_dir = source:match("(.*/)") or "./"
-local fallback_updates_file = conky_dir .. "../../tmp/updates.txt"
-
-local function get_updates_file()
-	if JSON_PATH and JSON_PATH ~= "" then
-		local p = JSON_PATH .. "updates.txt"
-		if lfs and lfs.attributes(p, "mode") then
-			return p
-		end
-	end
-	if lfs and lfs.attributes(fallback_updates_file, "mode") then
-		return fallback_updates_file
-	end
-	return (os.getenv("HOME") or "/tmp") .. "/.conky/tmp/updates.txt"
-end
-
-function conky_updates_repo()
-	local s = read_file(get_updates_file())
-	local n = tonumber(s and s:match("^(%d+)")) or 0
-	return tostring(n) .. " " .. conky_get_tr((n == 1) and "package" or "packages")
-end
-
-function conky_updates_aur()
-	local s = read_file(get_updates_file())
-	local n = tonumber(s and s:match("%s(%d+)$")) or 0
-	return tostring(n) .. " " .. conky_get_tr((n == 1) and "package" or "packages")
-end

@@ -404,13 +404,34 @@ def parse_widget_lua(filepath):
         if isinstance(views_list, dict):
             views_list = [views_list]
 
-    # Parse draw[#draw + 1] = { ... } entries
-    # Run on STRIPPED content (comments removed → no false positives from
-    # comment text like "-- draw[#draw + 1] = { ... }")
-    pattern = re.compile(
-        r'draw\[#draw\s*\+\s*1\]\s*=\s*(\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})',
-        re.DOTALL
-    )
+    # Parse draw[#draw + 1] = { ... } entries using balanced-brace scanning
+    # (supports arbitrary nesting depth for sunburst/treemap data trees).
+    draw_assign_re = re.compile(r'draw\[#draw\s*\+\s*1\]\s*=\s*\{')
+
+    def _find_matching_brace(text, open_pos):
+        depth = 0
+        i = open_pos
+        n = len(text)
+        in_str = None
+        while i < n:
+            ch = text[i]
+            if in_str:
+                if ch == '\\' and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == in_str:
+                    in_str = None
+            else:
+                if ch in ('"', "'"):
+                    in_str = ch
+                elif ch == '{':
+                    depth += 1
+                elif ch == '}':
+                    depth -= 1
+                    if depth == 0:
+                        return i
+            i += 1
+        return -1
 
     # Build a mapping: stripped line → original line number.
     # We use a simple line-count approach: strip comments by replacing them
@@ -423,8 +444,18 @@ def parse_widget_lua(filepath):
     content_no_comments = re.sub(r'--[^\n]*', '', content_no_block)
 
     draw_positions = []  # (original_line, entry_dict)
-    for m in pattern.finditer(stripped):
-        table_str = m.group(1)
+    pos = 0
+    while True:
+        m = draw_assign_re.search(stripped, pos)
+        if not m:
+            break
+        open_pos = m.end() - 1
+        close_pos = _find_matching_brace(stripped, open_pos)
+        if close_pos == -1:
+            pos = m.end()
+            continue
+        table_str = stripped[open_pos:close_pos + 1]
+        pos = close_pos + 1
         entry = parse_lua_value(table_str)
         if isinstance(entry, dict) and "type" in entry:
             # Figure out the original line number for this match
