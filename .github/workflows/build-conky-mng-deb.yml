@@ -60,7 +60,7 @@ jobs:
             libxfixes-dev libxft-dev libxinerama-dev libxi-dev libxml2-dev \
             liblua5.4-dev libmariadb-dev libncurses-dev libpango1.0-dev \
             libsystemd-dev libwayland-dev wayland-protocols libiw-dev \
-            audacious-dev libdbus-glib-1-dev libxnvctrl-dev
+            audacious-dev libaudclient-dev libdbus-glib-1-dev libxnvctrl-dev
 
       - name: Build conky-mng .deb package
         if: steps.upstream.outputs.exists != 'true'
