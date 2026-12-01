@@ -14,7 +14,7 @@ supports X11 and Wayland-capable Conky builds.
 
 > [!IMPORTANT]
 > Conky NextGen requires the **`conky-mng`** engine (Conky 1.25+ compiled with mouse events, Lua 5.4, and flicker-free X11 window reload). Stock distribution builds (such as Ubuntu's `conky-all` 1.22.x) **do not support mouse events** and will fail.
-> - **Ubuntu / Debian:** A pre-compiled stable `.deb` package is provided in the repository: [`pkg/conky-mng_1.25.2.r7.g6628aff-1_amd64.deb`](pkg/conky-mng_1.25.2.r7.g6628aff-1_amd64.deb).
+> - **Ubuntu / Debian:** A pre-compiled stable `.deb` package is provided in the repository: [`pkg/conky-mng_1.26.3.r4.g1d108ea-1_amd64.deb`](pkg/conky-mng_1.26.3.r4.g1d108ea-1_amd64.deb).
 > - **Arch Linux:** Available via [`pkg/PKGBUILD`](pkg/PKGBUILD) / AUR (`conky-mng-git`).
 
 ## Distribution Support: Ubuntu & Arch Linux / Manjaro
@@ -66,6 +66,10 @@ A complete, lightweight desktop panel and system tray solution built on Conky Ne
 ## Experimental: New Drawers, GitHub Widget & Submodule Hot-Reload
 
 > **Status: Experimental / Early Preview** — `lua/draw/sunburst.lua`, `lua/draw/treemap.lua`, `lua/draw/barchart.lua`, and `github.conf` are brand-new modules and are not yet extensively tested across all environments and edge cases.
+
+| GitHub 14-day Traffic (`github.conf`) | Sunburst (`lua/draw/sunburst.lua`) | Treemap (`lua/draw/treemap.lua`) |
+|:---:|:---:|:---:|
+| ![GitHub Traffic](screenshots/github.png) | ![Sunburst](screenshots/sunburst.png) | ![Treemap](screenshots/treemap.png) |
 
 - **Sunburst Ring Chart (`lua/draw/sunburst.lua` / `sunburst_home.conf`):**
   - Hierarchical radial ring chart inspired by GNOME Baobab, featuring angle-interpolated color wheel, depth darkening, outer `continued` indicator arcs, hover subtips, scroll-wheel depth zoom, multi-level click drill-down, and optional `reset_on_window_leave`.
