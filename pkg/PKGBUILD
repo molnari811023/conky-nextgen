@@ -2,7 +2,7 @@
 # Based on Arch Linux conky (1.22.3) and AUR conky-git PKGBUILDs
 
 pkgname=conky-mng
-pkgver=1.26.3.r3.gb8475d1
+pkgver=1.26.3.r4.g1d108ea
 pkgrel=1
 pkgdesc='Light-weight system monitor for X, Wayland, and other things, too — with mouse events'
 arch=('x86_64')
@@ -57,9 +57,8 @@ provides=('conky')
 conflicts=('conky' 'conky-git')
 source=(
   "git+https://github.com/brndnmtthws/conky.git"
-  "nvml-version-output.patch"
 )
-sha256sums=('SKIP' 'SKIP')
+sha256sums=('SKIP')
 
 pkgver() {
   cd conky
@@ -68,8 +67,6 @@ pkgver() {
 
 prepare() {
   cd conky
-
-  patch -Np1 -i "${srcdir}/nvml-version-output.patch"
 
   # unbundle catch2 to fix build with glibc >= 2.35
   if [ -d tests/catch2 ]; then

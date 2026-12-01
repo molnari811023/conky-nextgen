@@ -20,9 +20,6 @@ fi
 
 echo "==> [2/6] Verziószám meghatározása..."
 cd "$SRC_DIR"
-if [ -f "$SCRIPT_DIR/nvml-version-output.patch" ] && git apply --check "$SCRIPT_DIR/nvml-version-output.patch" 2>/dev/null; then
-  git apply "$SCRIPT_DIR/nvml-version-output.patch"
-fi
 GIT_VER=$(git describe --long --tags --abbrev=7 2>/dev/null | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' || echo "1.25.3")
 DEB_VER="${GIT_VER}-1"
 DEB_FILE="$SCRIPT_DIR/${PKGNAME}_${DEB_VER}_amd64.deb"
