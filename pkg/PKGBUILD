@@ -33,7 +33,6 @@ depends=(
   'libxft'
   'libxinerama'
   'libxml2'
-  'libxnvctrl' libXNVCtrl.so
   'lua'
   'mariadb-libs'
   'ncurses' libncursesw.so
@@ -58,8 +57,9 @@ provides=('conky')
 conflicts=('conky' 'conky-git')
 source=(
   "git+https://github.com/brndnmtthws/conky.git"
+  "nvml-version-output.patch"
 )
-sha256sums=('SKIP')
+sha256sums=('SKIP' 'SKIP')
 
 pkgver() {
   cd conky
@@ -68,6 +68,8 @@ pkgver() {
 
 prepare() {
   cd conky
+
+  patch -Np1 -i "${srcdir}/nvml-version-output.patch"
 
   # unbundle catch2 to fix build with glibc >= 2.35
   if [ -d tests/catch2 ]; then
@@ -92,7 +94,6 @@ build() {
     -D BUILD_IMLIB2=ON
     -D BUILD_CURL=ON
     -D BUILD_RSS=ON
-    -D BUILD_NVIDIA=ON
     -D BUILD_NVIDIA_NVML=ON
     -D BUILD_PULSEAUDIO=ON
     -D BUILD_JOURNAL=ON
