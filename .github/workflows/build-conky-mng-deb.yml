@@ -1,0 +1,90 @@
+name: Build conky-mng Debian Package
+
+on:
+  schedule:
+    # Check upstream brndnmtthws/conky daily at 06:00 UTC
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force rebuild even if version already exists in pkg/'
+        required: false
+        default: 'false'
+        type: boolean
+  push:
+    branches: [ main ]
+    paths:
+      - 'pkg/build_deb.sh'
+      - '.github/workflows/build-conky-mng-deb.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout conky-nextgen
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Check upstream brndnmtthws/conky version
+        id: upstream
+        run: |
+          git clone https://github.com/brndnmtthws/conky.git pkg/src/conky
+          cd pkg/src/conky
+          GIT_VER=$(git describe --long --tags --abbrev=7 | sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g')
+          DEB_VER="${GIT_VER}-1"
+          DEB_NAME="conky-mng_${DEB_VER}_amd64.deb"
+          echo "deb_ver=${DEB_VER}" >> "$GITHUB_OUTPUT"
+          echo "deb_name=${DEB_NAME}" >> "$GITHUB_OUTPUT"
+          if [ -f "../../${DEB_NAME}" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Already up to date: ${DEB_NAME}"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Build needed: ${DEB_NAME}"
+          fi
+
+      - name: Install build dependencies
+        if: steps.upstream.outputs.exists != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git gperf pandoc gettext pkg-config \
+            python3-jinja2 python3-yaml dpkg-dev \
+            libcairo2-dev libcurl4-openssl-dev libfontconfig1-dev libglib2.0-dev \
+            libimlib2-dev libical-dev libircclient-dev libmicrohttpd-dev \
+            libpulse-dev librsvg2-dev libx11-dev libxdamage-dev libxext-dev \
+            libxfixes-dev libxft-dev libxinerama-dev libxi-dev libxml2-dev \
+            liblua5.4-dev libmariadb-dev libncurses-dev libpango1.0-dev \
+            libsystemd-dev libwayland-dev wayland-protocols libiw-dev \
+            audacious-dev libdbus-glib-1-dev libxnvctrl-dev
+
+      - name: Build conky-mng .deb package
+        if: steps.upstream.outputs.exists != 'true'
+        run: |
+          chmod +x pkg/build_deb.sh
+          bash pkg/build_deb.sh
+          ls -lh "pkg/${{ steps.upstream.outputs.deb_name }}"
+
+      - name: Upload .deb artifact
+        if: steps.upstream.outputs.exists != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: conky-mng-deb
+          path: pkg/${{ steps.upstream.outputs.deb_name }}
+
+      - name: Commit and push updated .deb to pkg/
+        if: steps.upstream.outputs.exists != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf pkg/src pkg/deb-stage
+          git rm -f --ignore-unmatch pkg/conky-mng_*_amd64.deb
+          git add -f "pkg/${{ steps.upstream.outputs.deb_name }}"
+          if ! git diff --cached --quiet; then
+            git commit -m "pkg(deb): update conky-mng to ${{ steps.upstream.outputs.deb_ver }}"
+            git push
+          fi
