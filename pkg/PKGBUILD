@@ -2,7 +2,7 @@
 # Based on Arch Linux conky (1.22.3) and AUR conky-git PKGBUILDs
 
 pkgname=conky-mng
-pkgver=1.26.0.r4.g8ddbf3b
+pkgver=1.26.3.r3.gb8475d1
 pkgrel=1
 pkgdesc='Light-weight system monitor for X, Wayland, and other things, too — with mouse events'
 arch=('x86_64')
