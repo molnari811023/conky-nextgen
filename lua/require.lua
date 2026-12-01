@@ -74,6 +74,7 @@ local MODULE_PROFILES = {
     },
     icloud = { "icloud.core", "icloud.data" },
     antigravity = { "antigravity.core", "antigravity.data" },
+    github = { "github.core", "github.data" },
     full = {
         "weather.core", "weather.weather_data", "weather.sun", "weather.moon",
         "weather.airquality", "weather.city", "weather.weather_icons",
@@ -83,6 +84,7 @@ local MODULE_PROFILES = {
         "hardware.arch", "hardware.ubuntu", "hardware.iphone", "hardware.tether",
         "nowplaying", "songtext", "google.core", "google.data",
         "icloud.core", "icloud.data", "antigravity.core", "antigravity.data",
+        "github.core", "github.data",
     },
 }
 
@@ -127,5 +129,8 @@ require("draw.rings")
 require("draw.arc")
 require("draw.sunburst")
 require("draw.treemap")
+require("draw.barchart")
 require("draw.lyrics")
 require("draw.spectrum")
+require("core.hot_reload")
+hot_reload_scan()

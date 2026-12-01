@@ -63,16 +63,22 @@ A complete, lightweight desktop panel and system tray solution built on Conky Ne
   - **X11:** Native XEmbed (`_NET_SYSTEM_TRAY_S<screen>`) tray embedded directly into the Conky panel.
   - Launch & stop scripts: `./panel_systray/start_panel.sh` and `./panel_systray/stop_panel.sh`.
 
-## Experimental: Baobab-Style Hierarchical Drawers (`sunburst` & `treemap`)
+## Experimental: New Drawers, GitHub Widget & Submodule Hot-Reload
 
-> **Status: Experimental / Early Preview** — Both `lua/draw/sunburst.lua` and `lua/draw/treemap.lua` are brand-new draw modules and are not yet extensively tested across all environments and edge cases.
+> **Status: Experimental / Early Preview** — `lua/draw/sunburst.lua`, `lua/draw/treemap.lua`, `lua/draw/barchart.lua`, and `github.conf` are brand-new modules and are not yet extensively tested across all environments and edge cases.
 
-- **Sunburst Ring Chart (`lua/draw/sunburst.lua`):**
+- **Sunburst Ring Chart (`lua/draw/sunburst.lua` / `sunburst_home.conf`):**
   - Hierarchical radial ring chart inspired by GNOME Baobab, featuring angle-interpolated color wheel, depth darkening, outer `continued` indicator arcs, hover subtips, scroll-wheel depth zoom, multi-level click drill-down, and optional `reset_on_window_leave`.
-- **Treemap Chart (`lua/draw/treemap.lua`):**
+- **Treemap Chart (`lua/draw/treemap.lua` / `treemap_home.conf`):**
   - Hierarchical rectangular treemap supporting both Baobab's alternating `slice` layout and `squarified` layout, position-based color wheel, auto-fitted leaf labels, floating hover tooltips, scroll-wheel depth zoom, and multi-level drill-down.
+- **Resizable Autoscale Bar Chart (`lua/draw/barchart.lua`):**
+  - Generic, resizable vertical & clustered bar chart (`autoscale = true` scales the peak value to 100%) with inside/top/below value labels, auto-fitting X labels, rounded tops, and hover tooltips — ready for any data series.
+- **GitHub Traffic & Stats Widget (`github.conf` / `sh/github.sh` / `lua/github/`):**
+  - Uses `gh` CLI to fetch stars, forks, 14-day clones/views (with zero-filled days), and top referrers for one or more repositories configured in `~/.config/conky-nextgen/github.conf`. Click the repository title to cycle through tracked repos.
+- **Submodule `SIGUSR1` Hot-Reload (`lua/core/hot_reload.lua`):**
+  - Automatically watches all project-local Lua modules loaded via `require()` (`package.searchpath` + `lfs` `mtime`) and triggers a live `SIGUSR1` reload on the Conky process whenever any `lua/core/*`, `lua/draw/*`, or `lua/github/*` file is edited (disable with `_HOT_RELOAD = false`).
 - **Generic & Designer-Ready:**
-  - Both modules accept any hierarchical Lua table or `data()` callback (disk usage, iOS storage, telemetry) with no hardcoded shell scripts, and are exposed as configurable `sunburst` and `treemap` widget types in `nextgen-designer`.
+  - `sunburst`, `treemap`, and `barchart` accept any Lua table or `data()` callback with no hardcoded shell scripts, and are exposed as configurable widget types in `nextgen-designer`.
 
 ## Design Inspirations & Architecture
 
@@ -283,9 +289,9 @@ Every root-level `.conf` file starts the matching `.lua` widget. The complete su
 |:---:|:---:|:---:|
 | ![Current weather](screenshots/weather.png) | ![Hourly forecast](screenshots/weather_view_1.png) | ![Daily forecast](screenshots/weather_view_2.png) |
 
-| Sunburst (`lua/draw/sunburst.lua`) | Treemap (`lua/draw/treemap.lua`) |
-|:---:|:---:|
-| ![Sunburst](screenshots/sunburst.png) | ![Treemap](screenshots/treemap.png) |
+| Sunburst (`lua/draw/sunburst.lua`) | Treemap (`lua/draw/treemap.lua`) | GitHub 14-day Traffic (`lua/draw/barchart.lua`) |
+|:---:|:---:|:---:|
+| ![Sunburst](screenshots/sunburst.png) | ![Treemap](screenshots/treemap.png) | ![GitHub Traffic](screenshots/github.png) |
 
 ![Designer](screenshots/designer.png)
 

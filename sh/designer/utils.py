@@ -242,6 +242,11 @@ def _infer_item_height(item):
             return int(item.get("h") or item.get("height") or 300)
         except (TypeError, ValueError):
             return 300
+    if t == "barchart":
+        try:
+            return int(item.get("h") or item.get("height") or 160)
+        except (TypeError, ValueError):
+            return 160
     if t == "line":
         return 10
     if t == "background":

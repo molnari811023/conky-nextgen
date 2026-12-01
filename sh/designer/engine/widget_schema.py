@@ -384,6 +384,46 @@ FIELD_TEMPLATES = {
                    "Optional Lua function(node, item) overriding default click."),
     "on_hover": _f("on_hover", "On hover (Lua)", Kind.CODE, G_BEHAVIOR,
                    "Optional Lua function(node, ...) called on hover."),
+
+    # ── BarChart (vertical / clustered bars) ──
+    "cluster_gap": _f("cluster_gap", "Cluster gap", Kind.INT, G_SIZE,
+                      "Horizontal gap between bar clusters (px).", min=0, max=40),
+    "bar_gap": _f("bar_gap", "Bar gap", Kind.INT, G_SIZE,
+                  "Gap between bars inside a cluster (px).", min=0, max=20),
+    "bar_radius": _f("bar_radius", "Bar top radius", Kind.INT, G_APPEARANCE,
+                     "Rounded top corner radius (px).", min=0, max=16),
+    "bar_color": _f("bar_color", "Single bar color", Kind.COLOR, G_COLORS,
+                    "Optional single override color #RRGGBB (blank uses palette)."),
+    "bar_alpha": _f("bar_alpha", "Bar alpha", Kind.FLOAT, G_COLORS,
+                    "Bar fill opacity 0..1.", min=0, max=1, step=0.05),
+    "min_value": _f("min_value", "Min scale", Kind.FLOAT, G_VALUE,
+                    "Minimum baseline value.", step=1),
+    "max_value": _f("max_value", "Max scale", Kind.FLOAT, G_VALUE,
+                    "Fixed max value when autoscale is off.", min=1, step=10),
+    "zero_height": _f("zero_height", "Zero bar height", Kind.INT, G_APPEARANCE,
+                      "Minimum height (px) for 0-value bars.", min=0, max=10),
+    "show_grid": _f("show_grid", "Show grid", Kind.BOOL, G_APPEARANCE,
+                    "Draw horizontal background grid lines."),
+    "grid_alpha": _f("grid_alpha", "Grid alpha", Kind.FLOAT, G_COLORS,
+                     "Grid line opacity 0..1.", min=0, max=1, step=0.05),
+    "baseline_color": _f("baseline_color", "Baseline color", Kind.COLOR, G_COLORS,
+                         "X-axis baseline color #RRGGBB."),
+    "baseline_alpha": _f("baseline_alpha", "Baseline alpha", Kind.FLOAT, G_COLORS,
+                         "Baseline opacity 0..1.", min=0, max=1, step=0.05),
+    "show_values": _f("show_values", "Show values", Kind.BOOL, G_TEXT,
+                      "Render numeric values on/under bars."),
+    "value_pos": _f("value_pos", "Value position", Kind.ENUM, G_TEXT,
+                    "Where to place bar numeric values.",
+                    choices=("inside_bottom", "top", "below", "none"),
+                    choice_labels=("Inside bottom", "Top", "Below", "None"), string=True),
+    "value_size": _f("value_size", "Value font size", Kind.FLOAT, G_TEXT,
+                     "Font size for bar values.", min=6, max=24, step=0.5),
+    "value_color": _f("value_color", "Value color", Kind.COLOR, G_COLORS,
+                      "Bar value text color #RRGGBB."),
+    "show_labels": _f("show_labels", "Show labels", Kind.BOOL, G_TEXT,
+                      "Render category/date labels below baseline."),
+    "label_step": _f("label_step", "Label step", Kind.INT, G_TEXT,
+                     "Label interval (0 = auto-fit).", min=0, max=14),
 }
 
 
@@ -457,6 +497,18 @@ TYPE_PROPS = {
                    "min_depth_limit", "max_depth_limit", "reset_on_window_leave",
                    "data", "on_drill", "on_click", "on_hover",
                    "click", "click_view", "header", "expand", "drag"],
+    "barchart":   ["view", "group", "draw_me", "x", "y", "w", "h",
+                   "autoscale", "min_value", "max_value",
+                   "cluster_gap", "bar_gap", "bar_radius", "zero_height",
+                   "show_grid", "grid_steps", "show_tooltip",
+                   "font", "show_values", "value_pos", "value_size",
+                   "show_labels", "label_size", "label_step",
+                   "palette", "bar_color", "bar_alpha",
+                   "grid_color", "grid_alpha", "baseline_color", "baseline_alpha",
+                   "value_color", "label_color",
+                   "interactive", "hover_highlight",
+                   "data", "on_click", "on_hover",
+                   "click", "click_view", "header", "expand", "drag"],
 }
 
 # ── per-type defaults (legacy WIDGET_DEFAULTS) ──
@@ -501,6 +553,18 @@ TYPE_DEFAULTS = {
                    "interactive": True, "hover_highlight": True, "scroll_zoom": True,
                    "min_depth_limit": 1, "max_depth_limit": 6, "reset_on_window_leave": False,
                    "data": "function() return { center_label = \"100%\", children = { { label = \"A\", value = 60 }, { label = \"B\", value = 40 } } } end"},
+    "barchart":   {"x": 20, "y": 20, "w": 380, "h": 160, "autoscale": True,
+                   "min_value": 0, "max_value": 100, "cluster_gap": 6, "bar_gap": 2,
+                   "bar_radius": 3, "zero_height": 2, "show_grid": True, "grid_steps": 4,
+                   "show_tooltip": True, "font": "Sans", "show_values": True,
+                   "value_pos": "inside_bottom", "value_size": 9.5,
+                   "show_labels": True, "label_size": 9, "label_step": 0,
+                   "palette": "{\"#3daee9\", \"#f67400\", \"#27ae60\", \"#da4453\", \"#9b59b6\"}",
+                   "bar_alpha": 0.92, "grid_color": "#9aa6b2", "grid_alpha": 0.16,
+                   "baseline_color": "#9aa6b2", "baseline_alpha": 0.40,
+                   "value_color": "#fcfcfc", "label_color": "#a1a9b1",
+                   "interactive": True, "hover_highlight": True,
+                   "data": "function() return { { label = \"A\", value = 12 }, { label = \"B\", value = 45 }, { label = \"C\", value = 28 } } end"},
 }
 
 # ── widget type display labels ──
@@ -519,6 +583,7 @@ TYPE_LABELS = {
     "arc": "Arc",
     "sunburst": "Sunburst",
     "treemap": "Treemap",
+    "barchart": "BarChart",
 }
 
 # ── legacy canonical ordering for leftover/extra fields ──
@@ -543,6 +608,10 @@ TYPE_OVERRIDES = {
     "sunburst": {
         "center_color": _f("center_color", "Center text color", Kind.COLOR, G_COLORS,
                            "Center main label color #RRGGBB."),
+    },
+    "barchart": {
+        "grid_color": _f("grid_color", "Grid color", Kind.COLOR, G_COLORS,
+                         "Grid line color #RRGGBB."),
     },
 }
 

@@ -229,6 +229,7 @@ local function infer_item_height(item)
         return r * 2
     end
     if t == "treemap" then return (item.h or item.height or 340) end
+    if t == "barchart" then return (item.h or item.height or 160) end
     return 30
 end
 
@@ -301,6 +302,8 @@ function clear_surface(cr) end
 function conky_core_main()
     if not conky_window then return end
 
+    if hot_reload_check and hot_reload_check() then return end
+
     local updates = tonumber(conky_parse("${updates}")) or 0
     if updates < 3 then return end
 
@@ -344,6 +347,7 @@ function conky_core_main()
             arc        = draw_arc,
             sunburst   = draw_sunburst,
             treemap    = draw_treemap,
+            barchart   = draw_barchart,
             lyrics     = draw_lyrics,
             spectrum   = draw_spectrum,
         }
