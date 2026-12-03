@@ -118,6 +118,7 @@ Conky NextGen extends system monitoring beyond desktop hardware, integrating mob
 - **Dual-Path Hardware Telemetry:**
   - **Wired (USB 3.2 Gen 2 / USB 2.0):** Hardware speed negotiation, battery level, charging state, and kernel `ipheth` tethering detection via `usbmuxd` / `libimobiledevice`.
   - **Wireless Continuity:** Apple Continuity daemon integration (`tetherd.sock`) tracking AirPods battery levels, cellular signal strength bars, unread iMessage/SMS count, and active call status.
+- **Music, Apple Books & Audiobooks (`rustunes_patched`):** Reads iOS Music library stats (`rustunes library stats`) and Apple Books / Audiobooks inventory (`rustunes books list` / `list-audiobooks`). Note: the `books` subcommands require our patched build (`pkg/rustunes_patched/` / `rustunes_patched` in `molnar-repo`) until upstream [fbiba/rustunes#6](https://github.com/fbiba/rustunes/pull/6) is merged.
 - **Lua Engine & Performance:** High-speed data bindings (`lua/hardware/iphone.lua`, `lua/hardware/tether.lua`, `lua/icloud/data.lua`) benchmarked at under 0.15 ms execution time with conditional rendering hooks (`draw_me`).
 
 ### Google Find My Device (Android Suite)
