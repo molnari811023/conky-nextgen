@@ -195,7 +195,7 @@ def ensure_system_icons(bundle_ids):
     except Exception:
         pass
 
-ensure_system_icons(["com.apple.Music", "com.apple.camera"])
+ensure_system_icons(["com.apple.Music", "com.apple.camera", "com.apple.iBooks"])
 
 def fmt_bytes(b):
     if b >= 1073741824:
@@ -310,6 +310,60 @@ if rustunes_bin:
     except Exception:
         pass
 
+books_obj = None
+if rustunes_bin:
+    books_list = []
+    audiobooks_list = []
+    try:
+        bproc = subprocess.run(
+            ["timeout", "8", rustunes_bin, "--device", udid, "books", "list", "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        raw_b = bproc.stdout
+        jstart = raw_b.find("{")
+        if jstart != -1:
+            bdata = json.loads(raw_b[jstart:])
+            books_list = bdata.get("books", []) or []
+    except Exception:
+        pass
+    try:
+        aproc = subprocess.run(
+            ["timeout", "8", rustunes_bin, "--device", udid, "books", "list-audiobooks", "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        raw_a = aproc.stdout
+        jstart = raw_a.find("{")
+        if jstart != -1:
+            adata = json.loads(raw_a[jstart:])
+            audiobooks_list = adata.get("audiobooks", []) or []
+    except Exception:
+        pass
+
+    epub_count = sum(1 for b in books_list if (b.get("extension") or "").lower() == "epub")
+    pdf_count = sum(1 for b in books_list if (b.get("extension") or "").lower() == "pdf")
+    ab_bytes = sum(int(a.get("file_size", 0) or 0) for a in audiobooks_list)
+    ab_albums = len({(a.get("album") or "").strip() for a in audiobooks_list if (a.get("album") or "").strip()})
+    ab_val, ab_unit = fmt_bytes(ab_bytes)
+    books_icon = os.path.join(cache_icon_dir, "com.apple.iBooks.png")
+    books_obj = {
+        "name": "Books",
+        "icon": books_icon if os.path.isfile(books_icon) else "",
+        "count": len(books_list),
+        "epub_count": epub_count,
+        "pdf_count": pdf_count,
+        "books": books_list,
+        "audiobooks_count": len(audiobooks_list),
+        "audiobooks_albums": ab_albums,
+        "audiobooks_bytes": ab_bytes,
+        "audiobooks_size": ab_val,
+        "audiobooks_unit": ab_unit,
+        "audiobooks": audiobooks_list,
+    }
+
 payload = {
     "udid": udid,
     "mount_path": mount_dir,
@@ -318,6 +372,7 @@ payload = {
     "total_trash_bytes": total_trash_bytes,
     "dcim": dcim_obj,
     "music": music_obj,
+    "books": books_obj,
     "apps": apps,
 }
 

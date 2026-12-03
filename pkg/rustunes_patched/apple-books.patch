@@ -1,0 +1,2981 @@
+diff --git a/crates/music-protocol/src/books.rs b/crates/music-protocol/src/books.rs
+new file mode 100644
+index 0000000..3902836
+--- /dev/null
++++ b/crates/music-protocol/src/books.rs
+@@ -0,0 +1,14 @@
++//! Apple Books (`Book` dataclass) USB/Wi-Fi sync over AFC + `com.apple.atc`.
++
++pub mod audiobook;
++pub mod epub;
++pub mod pdf;
++pub mod plist_catalog;
++pub mod session;
++
++pub use audiobook::{
++    AudiobookChapter, AudiobookListEntry, AudiobookSyncReport, add_audiobooks, list_audiobooks,
++    remove_audiobooks,
++};
++pub use plist_catalog::{BookEntry, BookFormat};
++pub use session::{BookSyncReport, add_books, clear_books, list_books, remove_books};
+diff --git a/crates/music-protocol/src/books/audiobook.rs b/crates/music-protocol/src/books/audiobook.rs
+new file mode 100644
+index 0000000..3de4a4b
+--- /dev/null
++++ b/crates/music-protocol/src/books/audiobook.rs
+@@ -0,0 +1,933 @@
++//! Audiobook (`.m4b` / `.m4a` / `.mp3`) USB/Wi-Fi sync via the `Media` ATC dataclass
++//! with `is_audio_book: true` and Grappa `.cig` operation signing.
++
++use super::session::{
++    command_name, dict, ensure_dir, read_afc_file_if_present, read_library_id_or_default,
++    recv_atc_plist, remove_if_exists, send_atc, validate_host_name, write_afc_file,
++};
++use crate::protocol::{afc as afc_proto, framing::Atc, signing};
++use anyhow::{Context, Result, bail, ensure};
++use idevice::{IdeviceService, provider::IdeviceProvider};
++use lofty::file::{AudioFile, TaggedFileExt};
++use lofty::tag::Accessor;
++use plist::{Date, Dictionary, Value};
++use std::collections::HashMap;
++use std::path::Path;
++use std::time::{Duration, SystemTime};
++use tokio::time::{Instant, timeout_at};
++
++const SESSION_TIMEOUT: Duration = Duration::from_secs(300);
++
++#[derive(Clone, Debug)]
++pub struct AudiobookChapter {
++    pub pid: i64,
++    pub title: String,
++    pub artist: String,
++    pub album: String,
++    pub genre: String,
++    pub track_number: u32,
++    pub total_time_ms: u64,
++    pub sample_rate: f64,
++    pub bit_rate: u32,
++    pub audio_format: u64,
++    pub ext: String,
++    pub bytes: Vec<u8>,
++}
++
++#[derive(Clone, Debug)]
++pub struct AudiobookSyncReport {
++    pub added: Vec<AudiobookChapter>,
++}
++
++/// An audiobook chapter currently registered in `MediaLibrary.sqlitedb`.
++#[derive(Clone, Debug)]
++pub struct AudiobookListEntry {
++    pub pid: i64,
++    pub title: String,
++    pub artist: String,
++    pub album: String,
++    pub track_number: u32,
++    pub total_time_ms: u64,
++    pub file_size: u64,
++    pub location: String,
++}
++
++/// List audiobooks (`media_type = 4`) currently on the device by reading
++/// `/iTunes_Control/iTunes/MediaLibrary.sqlitedb` over AFC.
++pub async fn list_audiobooks(provider: &dyn IdeviceProvider) -> Result<Vec<AudiobookListEntry>> {
++    const MAX_DB_BYTES: usize = 128 * 1024 * 1024;
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC to list audiobooks")?;
++    let Some(db_bytes) = read_afc_file_if_present(
++        &mut afc,
++        "/iTunes_Control/iTunes/MediaLibrary.sqlitedb",
++        MAX_DB_BYTES,
++    )
++    .await?
++    else {
++        return Ok(Vec::new());
++    };
++
++    let tmp_dir = std::env::temp_dir().join(format!(
++        "rustunes-audiobooks-list-{}-{}",
++        std::process::id(),
++        SystemTime::now()
++            .duration_since(SystemTime::UNIX_EPOCH)
++            .unwrap_or_default()
++            .as_nanos()
++    ));
++    std::fs::create_dir_all(&tmp_dir)?;
++    let db_path = tmp_dir.join("MediaLibrary.sqlitedb");
++    std::fs::write(&db_path, &db_bytes)?;
++
++    for suffix in ["-wal", "-shm"] {
++        let remote = format!("/iTunes_Control/iTunes/MediaLibrary.sqlitedb{suffix}");
++        if let Ok(Some(extra)) = read_afc_file_if_present(&mut afc, &remote, MAX_DB_BYTES).await {
++            let _ = std::fs::write(
++                tmp_dir.join(format!("MediaLibrary.sqlitedb{suffix}")),
++                extra,
++            );
++        }
++    }
++
++    let res = query_audiobooks_sqlite(&db_path);
++    let _ = std::fs::remove_dir_all(&tmp_dir);
++    res
++}
++
++fn query_audiobooks_sqlite(db_path: &Path) -> Result<Vec<AudiobookListEntry>> {
++    use rusqlite::{Connection, OpenFlags};
++    let conn = Connection::open_with_flags(
++        db_path,
++        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
++    )
++    .context("opening copied MediaLibrary.sqlitedb")?;
++    let mut stmt = conn.prepare(
++        "SELECT COALESCE(NULLIF(s.sync_id, 0), i.item_pid),
++                COALESCE(e.title, ''),
++                COALESCE(ia.item_artist, ''),
++                COALESCE(al.album, ''),
++                COALESCE(i.track_number, 0),
++                CAST(COALESCE(e.total_time_ms, 0) AS INTEGER),
++                COALESCE(e.file_size, 0),
++                COALESCE(e.location, '')
++         FROM item i
++         JOIN item_store s USING(item_pid)
++         JOIN item_extra e USING(item_pid)
++         LEFT JOIN item_artist ia USING(item_artist_pid)
++         LEFT JOIN album al USING(album_pid)
++         WHERE i.media_type = 2
++         ORDER BY COALESCE(al.album, ''), COALESCE(i.track_number, 0), COALESCE(e.title, '')",
++    )?;
++    let rows = stmt.query_map([], |row| {
++        Ok(AudiobookListEntry {
++            pid: row.get(0)?,
++            title: row.get(1)?,
++            artist: row.get(2)?,
++            album: row.get(3)?,
++            track_number: row.get::<_, i64>(4)?.max(0) as u32,
++            total_time_ms: row.get::<_, i64>(5)?.max(0) as u64,
++            file_size: row.get::<_, i64>(6)?.max(0) as u64,
++            location: row.get(7)?,
++        })
++    })?;
++    let mut out = Vec::new();
++    for row in rows {
++        out.push(row?);
++    }
++    Ok(out)
++}
++
++/// Send one or more `.m4b` / `.m4a` / `.mp3` audiobook chapters to the device's Books app.
++pub async fn add_audiobooks(
++    provider: &dyn IdeviceProvider,
++    files: &[&Path],
++    album_override: Option<&str>,
++    artist_override: Option<&str>,
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<AudiobookSyncReport> {
++    ensure!(!files.is_empty(), "no audiobook files provided");
++    validate_host_name(host_name)?;
++
++    let mut chapters = Vec::with_capacity(files.len());
++    let mut chapter_map: HashMap<String, AudiobookChapter> = HashMap::new();
++    for (idx, &path) in files.iter().enumerate() {
++        let ch = load_audiobook_chapter(path, (idx + 1) as u32, album_override, artist_override)?;
++        chapter_map.insert(ch.pid.to_string(), ch.clone());
++        chapters.push(ch);
++    }
++
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC for audiobook sync")?;
++    let deadline = Instant::now() + SESSION_TIMEOUT;
++    let library_id = read_library_id_or_default(&mut afc).await;
++    for dir in [
++        "/Airlock",
++        "/Airlock/Media",
++        "/iTunes_Control",
++        "/iTunes_Control/Sync",
++        "/iTunes_Control/Sync/Media",
++        "/iTunes_Control/Music",
++    ] {
++        ensure_dir(&mut afc, dir).await?;
++    }
++
++    let mut atc = timeout_at(deadline, Atc::connect(provider))
++        .await
++        .context("timed out connecting to com.apple.atc")?
++        .context("connecting to com.apple.atc")?;
++    let mut seq = 0usize;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(true))])),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("Capabilities".into())),
++            (
++                "Params",
++                dict([("LibraryID", Value::String(library_id.clone()))]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("RequestingSync".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "Dataclasses",
++                        Value::Array(vec![
++                            Value::String("Media".into()),
++                            Value::String("Keybag".into()),
++                        ]),
++                    ),
++                    (
++                        "DataclassAnchors",
++                        dict([("Media", Value::String("0".into()))]),
++                    ),
++                    (
++                        "HostInfo",
++                        dict([
++                            ("SyncHostName", Value::String(host_name.into())),
++                            ("Version", Value::String("n/a".into())),
++                            ("LibraryID", Value::String(library_id)),
++                            ("Wakeable", Value::Integer(0.into())),
++                            ("Grappa", Value::Data(signing::HOST_REQUEST.to_vec())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("Ping".into())),
++        ]),
++    )
++    .await?;
++
++    let (media_anchor, device_grappa) = loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        match command_name(&msg).as_deref() {
++            Some("ReadyForSync") => {
++                let anchor_str = msg
++                    .as_dictionary()
++                    .and_then(|d| d.get("Params"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("DataclassAnchors"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("Media"))
++                    .and_then(|v| v.as_string())
++                    .unwrap_or("0");
++                let anchor = anchor_str.parse::<u32>().unwrap_or(0);
++                let grappa = msg
++                    .as_dictionary()
++                    .and_then(|d| d.get("Params"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("DeviceInfo"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("Grappa"))
++                    .and_then(|v| v.as_data())
++                    .context("ReadyForSync missing DeviceInfo.Grappa")?
++                    .to_vec();
++                break (anchor, grappa);
++            }
++            Some("SyncFailed") => bail!("device rejected audiobook sync: {msg:?}"),
++            Some("ConnectionInvalid") => bail!("device closed audiobook sync before ReadyForSync"),
++            Some("Ping") => {
++                send_atc(
++                    &mut atc,
++                    &mut seq,
++                    trace_dir,
++                    deadline,
++                    dict([
++                        ("Session", Value::Integer(1.into())),
++                        ("Command", Value::String("Pong".into())),
++                    ]),
++                )
++                .await?;
++            }
++            _ => {}
++        }
++    };
++
++    // Build Sync_{anchor:08}.plist + .cig
++    let sync_plist_bytes = encode_audiobook_sync_plist(media_anchor, &chapters)?;
++    let grappa_session =
++        signing::FixedHostSession::from_reply(&signing::HOST_REQUEST, &device_grappa)?;
++    let cig_bytes = grappa_session.sign(&sync_plist_bytes)?;
++
++    let plist_path = format!("/iTunes_Control/Sync/Media/Sync_{media_anchor:08}.plist");
++    let cig_path = format!("{plist_path}.cig");
++    remove_if_exists(&mut afc, &plist_path).await?;
++    write_afc_file(&mut afc, &plist_path, &sync_plist_bytes).await?;
++    remove_if_exists(&mut afc, &cig_path).await?;
++    write_afc_file(&mut afc, &cig_path, &cig_bytes).await?;
++
++    let next_anchor = media_anchor
++        .checked_add(1)
++        .context("Media anchor overflow")?;
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("FinishedSyncingMetadata".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "DataclassAnchors",
++                        dict([("Media", Value::String(next_anchor.to_string()))]),
++                    ),
++                    (
++                        "SyncTypes",
++                        dict([
++                            ("Media", Value::String("1".into())),
++                            ("Keybag", Value::String("1".into())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        match command_name(&msg).as_deref() {
++            Some("SyncFinished") => break,
++            Some("AssetManifest") => {
++                let ids = extract_media_asset_ids(&msg);
++                if !ids.is_empty() {
++                    send_atc(
++                        &mut atc,
++                        &mut seq,
++                        trace_dir,
++                        deadline,
++                        dict([
++                            ("Session", Value::Integer(1.into())),
++                            ("Command", Value::String("SyncStatus".into())),
++                            (
++                                "Params",
++                                dict([(
++                                    "StatusMessage",
++                                    Value::String("Syncing\nPreparing to copy items".into()),
++                                )]),
++                            ),
++                        ]),
++                    )
++                    .await?;
++                }
++                for asset_id in ids {
++                    let ch = chapter_map.remove(&asset_id).with_context(|| {
++                        format!("device requested unexpected Media AssetID {asset_id}")
++                    })?;
++                    send_media_progress(&mut atc, &mut seq, trace_dir, deadline, &asset_id, 0.0)
++                        .await?;
++                    let stage_path = format!("/Airlock/Media/{asset_id}");
++                    remove_if_exists(&mut afc, &stage_path).await?;
++                    write_afc_file(&mut afc, &stage_path, &ch.bytes).await?;
++
++                    let folder =
++                        format!("/iTunes_Control/Music/F{:02}", (ch.pid.unsigned_abs() % 50));
++                    ensure_dir(&mut afc, &folder).await?;
++                    let dest_name = format!("{}.{}", random_four_letters()?, ch.ext);
++                    let dest_path = format!("{folder}/{dest_name}");
++
++                    send_media_progress(&mut atc, &mut seq, trace_dir, deadline, &asset_id, 1.0)
++                        .await?;
++                    send_atc(
++                        &mut atc,
++                        &mut seq,
++                        trace_dir,
++                        deadline,
++                        dict([
++                            ("Session", Value::Integer(1.into())),
++                            ("Command", Value::String("FileComplete".into())),
++                            (
++                                "Params",
++                                dict([
++                                    ("AssetID", Value::String(asset_id)),
++                                    ("AssetPath", Value::String(dest_path)),
++                                    ("Dataclass", Value::String("Media".into())),
++                                ]),
++                            ),
++                        ]),
++                    )
++                    .await?;
++                }
++            }
++            Some("SyncFailed") => bail!("audiobook sync failed on device: {msg:?}"),
++            Some("ConnectionInvalid") => bail!("device closed audiobook sync unexpectedly"),
++            _ => {}
++        }
++    }
++
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(false))])),
++        ]),
++    )
++    .await;
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("ConnectionInvalid".into())),
++        ]),
++    )
++    .await;
++
++    Ok(AudiobookSyncReport { added: chapters })
++}
++
++/// Remove one or more audiobook chapters from the device by their `pid` (`Media` dataclass).
++pub async fn remove_audiobooks(
++    provider: &dyn IdeviceProvider,
++    pids: &[i64],
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<Vec<i64>> {
++    ensure!(!pids.is_empty(), "no audiobook PIDs provided for removal");
++    validate_host_name(host_name)?;
++
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC for audiobook removal")?;
++    let deadline = Instant::now() + SESSION_TIMEOUT;
++    let library_id = read_library_id_or_default(&mut afc).await;
++    for dir in [
++        "/iTunes_Control",
++        "/iTunes_Control/Sync",
++        "/iTunes_Control/Sync/Media",
++    ] {
++        ensure_dir(&mut afc, dir).await?;
++    }
++
++    let mut atc = timeout_at(deadline, Atc::connect(provider))
++        .await
++        .context("timed out connecting to com.apple.atc")?
++        .context("connecting to com.apple.atc")?;
++    let mut seq = 0usize;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(true))])),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("Capabilities".into())),
++            (
++                "Params",
++                dict([("LibraryID", Value::String(library_id.clone()))]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("RequestingSync".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "Dataclasses",
++                        Value::Array(vec![
++                            Value::String("Media".into()),
++                            Value::String("Keybag".into()),
++                        ]),
++                    ),
++                    (
++                        "DataclassAnchors",
++                        dict([("Media", Value::String("0".into()))]),
++                    ),
++                    (
++                        "HostInfo",
++                        dict([
++                            ("SyncHostName", Value::String(host_name.into())),
++                            ("Version", Value::String("n/a".into())),
++                            ("LibraryID", Value::String(library_id)),
++                            ("Wakeable", Value::Integer(0.into())),
++                            ("Grappa", Value::Data(signing::HOST_REQUEST.to_vec())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("Ping".into())),
++        ]),
++    )
++    .await?;
++
++    let (media_anchor, device_grappa) = loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        match command_name(&msg).as_deref() {
++            Some("ReadyForSync") => {
++                let anchor_str = msg
++                    .as_dictionary()
++                    .and_then(|d| d.get("Params"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("DataclassAnchors"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("Media"))
++                    .and_then(|v| v.as_string())
++                    .unwrap_or("0");
++                let anchor = anchor_str.parse::<u32>().unwrap_or(0);
++                let grappa = msg
++                    .as_dictionary()
++                    .and_then(|d| d.get("Params"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("DeviceInfo"))
++                    .and_then(|v| v.as_dictionary())
++                    .and_then(|d| d.get("Grappa"))
++                    .and_then(|v| v.as_data())
++                    .context("ReadyForSync missing DeviceInfo.Grappa")?
++                    .to_vec();
++                break (anchor, grappa);
++            }
++            Some("SyncFailed") => bail!("device rejected audiobook removal: {msg:?}"),
++            Some("ConnectionInvalid") => {
++                bail!("device closed audiobook removal before ReadyForSync")
++            }
++            Some("Ping") => {
++                send_atc(
++                    &mut atc,
++                    &mut seq,
++                    trace_dir,
++                    deadline,
++                    dict([
++                        ("Session", Value::Integer(1.into())),
++                        ("Command", Value::String("Pong".into())),
++                    ]),
++                )
++                .await?;
++            }
++            _ => {}
++        }
++    };
++
++    let sync_plist_bytes = encode_audiobook_delete_plist(media_anchor, pids)?;
++    let grappa_session =
++        signing::FixedHostSession::from_reply(&signing::HOST_REQUEST, &device_grappa)?;
++    let cig_bytes = grappa_session.sign(&sync_plist_bytes)?;
++
++    let plist_path = format!("/iTunes_Control/Sync/Media/Sync_{media_anchor:08}.plist");
++    let cig_path = format!("{plist_path}.cig");
++    remove_if_exists(&mut afc, &plist_path).await?;
++    write_afc_file(&mut afc, &plist_path, &sync_plist_bytes).await?;
++    remove_if_exists(&mut afc, &cig_path).await?;
++    write_afc_file(&mut afc, &cig_path, &cig_bytes).await?;
++
++    let next_anchor = media_anchor
++        .checked_add(1)
++        .context("Media anchor overflow")?;
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("FinishedSyncingMetadata".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "DataclassAnchors",
++                        dict([("Media", Value::String(next_anchor.to_string()))]),
++                    ),
++                    (
++                        "SyncTypes",
++                        dict([
++                            ("Media", Value::String("1".into())),
++                            ("Keybag", Value::String("1".into())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        match command_name(&msg).as_deref() {
++            Some("SyncFinished") => break,
++            Some("SyncFailed") => bail!("audiobook removal failed on device: {msg:?}"),
++            Some("ConnectionInvalid") => bail!("device closed audiobook removal unexpectedly"),
++            _ => {}
++        }
++    }
++
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(false))])),
++        ]),
++    )
++    .await;
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("ConnectionInvalid".into())),
++        ]),
++    )
++    .await;
++
++    Ok(pids.to_vec())
++}
++
++fn encode_audiobook_delete_plist(revision: u32, pids: &[i64]) -> Result<Vec<u8>> {
++    let secs = SystemTime::now()
++        .duration_since(SystemTime::UNIX_EPOCH)
++        .unwrap_or_default()
++        .as_secs();
++    let now = Date::from(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
++    let ops: Vec<Value> = pids
++        .iter()
++        .map(|&pid| {
++            dict([
++                ("operation", Value::String("delete_track".into())),
++                ("pid", Value::Integer(pid.into())),
++            ])
++        })
++        .collect();
++    let mut root = Dictionary::new();
++    root.insert("revision".into(), Value::Integer((revision as i64).into()));
++    root.insert("timestamp".into(), Value::Date(now));
++    root.insert("operations".into(), Value::Array(ops));
++
++    let mut out = Vec::new();
++    plist::to_writer_binary(&mut out, &Value::Dictionary(root))
++        .context("encoding audiobook delete plist")?;
++    Ok(out)
++}
++
++fn load_audiobook_chapter(
++    path: &Path,
++    default_track: u32,
++    album_override: Option<&str>,
++    artist_override: Option<&str>,
++) -> Result<AudiobookChapter> {
++    let ext = path
++        .extension()
++        .and_then(|s| s.to_str())
++        .map(str::to_ascii_lowercase)
++        .unwrap_or_default();
++    let audio_format = match ext.as_str() {
++        "m4b" | "m4a" => 502u64,
++        "mp3" => 301u64,
++        _ => bail!(
++            "unsupported audiobook format '{}' (expected .m4b, .m4a, or .mp3)",
++            path.display()
++        ),
++    };
++
++    let bytes =
++        std::fs::read(path).with_context(|| format!("reading audiobook {}", path.display()))?;
++    ensure!(
++        !bytes.is_empty(),
++        "audiobook file {} is empty",
++        path.display()
++    );
++
++    let stem = path
++        .file_stem()
++        .and_then(|s| s.to_str())
++        .unwrap_or("Audiobook");
++    let tagged = lofty::probe::Probe::open(path)
++        .with_context(|| format!("probing {}", path.display()))?
++        .read()
++        .with_context(|| format!("reading tags/audio info from {}", path.display()))?;
++
++    let props = tagged.properties();
++    let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
++
++    let title = tag
++        .and_then(|t| t.title().map(|s| s.into_owned()))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| stem.to_string());
++    let artist = artist_override
++        .map(ToString::to_string)
++        .or_else(|| tag.and_then(|t| t.artist().map(|s| s.into_owned())))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| "Unknown Author".to_string());
++    let album = album_override
++        .map(ToString::to_string)
++        .or_else(|| tag.and_then(|t| t.album().map(|s| s.into_owned())))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| title.clone());
++    let genre = tag
++        .and_then(|t| t.genre().map(|s| s.into_owned()))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| "Audiobook".to_string());
++    let track_number = tag.and_then(|t| t.track()).unwrap_or(default_track);
++    let total_time_ms = (props.duration().as_millis() as u64).max(1000);
++    let sample_rate = props.sample_rate().unwrap_or(44_100) as f64;
++    let bit_rate = props.audio_bitrate().unwrap_or(65);
++
++    Ok(AudiobookChapter {
++        pid: random_nonzero_i64()?,
++        title,
++        artist,
++        album,
++        genre,
++        track_number,
++        total_time_ms,
++        sample_rate,
++        bit_rate,
++        audio_format,
++        ext,
++        bytes,
++    })
++}
++
++fn encode_audiobook_sync_plist(revision: u32, chapters: &[AudiobookChapter]) -> Result<Vec<u8>> {
++    let secs = SystemTime::now()
++        .duration_since(SystemTime::UNIX_EPOCH)
++        .unwrap_or_default()
++        .as_secs();
++    let now = Date::from(SystemTime::UNIX_EPOCH + Duration::from_secs(secs));
++
++    let mut ops = Vec::with_capacity(chapters.len());
++    for ch in chapters {
++        let item = dict([
++            ("is_audio_book", Value::Boolean(true)),
++            ("title", Value::String(ch.title.clone())),
++            ("artist", Value::String(ch.artist.clone())),
++            ("album", Value::String(ch.album.clone())),
++            ("genre", Value::String(ch.genre.clone())),
++            (
++                "track_number",
++                Value::Integer((ch.track_number as i64).into()),
++            ),
++            (
++                "total_time_ms",
++                Value::Integer((ch.total_time_ms as i64).into()),
++            ),
++            ("sort_name", Value::String(ch.title.clone())),
++            ("sort_artist", Value::String(ch.artist.clone())),
++            ("sort_album", Value::String(ch.album.clone())),
++            ("album_artist", Value::String(String::new())),
++            ("composer", Value::String(String::new())),
++            ("comment", Value::String(String::new())),
++            ("date_created", Value::Date(now)),
++        ]);
++        let stats = dict([
++            ("user_rating", Value::Integer(0.into())),
++            ("has_been_played", Value::Boolean(false)),
++            ("play_count_recent", Value::Integer(0.into())),
++            ("play_count_user", Value::Integer(0.into())),
++            ("skip_count_user", Value::Integer(0.into())),
++            ("skip_count_recent", Value::Integer(0.into())),
++        ]);
++        let avformat = dict([
++            (
++                "audio_format",
++                Value::Integer((ch.audio_format as i64).into()),
++            ),
++            ("bit_rate", Value::Integer((ch.bit_rate as i64).into())),
++            ("sample_rate", Value::Real(ch.sample_rate)),
++        ]);
++        let op = dict([
++            ("operation", Value::String("insert_track".into())),
++            ("pid", Value::Integer(ch.pid.into())),
++            (
++                "location",
++                dict([("kind", Value::String("MPEG audio file".into()))]),
++            ),
++            ("avformat_info", avformat),
++            ("item", item),
++            ("item_stats", stats),
++        ]);
++        ops.push(op);
++    }
++
++    let mut root = Dictionary::new();
++    root.insert("revision".into(), Value::Integer((revision as i64).into()));
++    root.insert("timestamp".into(), Value::Date(now));
++    root.insert("operations".into(), Value::Array(ops));
++
++    let mut out = Vec::new();
++    plist::to_writer_binary(&mut out, &Value::Dictionary(root))
++        .context("encoding audiobook sync plist")?;
++    Ok(out)
++}
++
++async fn send_media_progress(
++    atc: &mut Atc,
++    seq: &mut usize,
++    trace_dir: &Path,
++    deadline: Instant,
++    asset_id: &str,
++    progress: f64,
++) -> Result<()> {
++    send_atc(
++        atc,
++        seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("FileProgress".into())),
++            (
++                "Params",
++                dict([
++                    ("OverallProgress", Value::Real(progress)),
++                    ("AssetProgress", Value::Real(progress)),
++                    ("AssetID", Value::String(asset_id.into())),
++                    ("Dataclass", Value::String("Media".into())),
++                ]),
++            ),
++        ]),
++    )
++    .await
++}
++
++fn extract_media_asset_ids(value: &Value) -> Vec<String> {
++    let Some(arr) = value
++        .as_dictionary()
++        .and_then(|d| d.get("Params"))
++        .and_then(|v| v.as_dictionary())
++        .and_then(|d| d.get("AssetManifest"))
++        .and_then(|v| v.as_dictionary())
++        .and_then(|d| d.get("Media"))
++        .and_then(|v| v.as_array())
++    else {
++        return Vec::new();
++    };
++    arr.iter()
++        .filter_map(|item| {
++            item.as_dictionary()
++                .and_then(|d| d.get("AssetID"))
++                .and_then(|v| v.as_string())
++                .map(ToString::to_string)
++        })
++        .collect()
++}
++
++fn random_nonzero_i64() -> Result<i64> {
++    use std::io::Read;
++    let mut f = std::fs::File::open("/dev/urandom").context("opening /dev/urandom")?;
++    let mut buf = [0u8; 8];
++    loop {
++        f.read_exact(&mut buf)?;
++        let val = i64::from_le_bytes(buf);
++        if val != 0 {
++            return Ok(val);
++        }
++    }
++}
++
++fn random_four_letters() -> Result<String> {
++    use std::io::Read;
++    let mut f = std::fs::File::open("/dev/urandom").context("opening /dev/urandom")?;
++    let mut buf = [0u8; 4];
++    f.read_exact(&mut buf)?;
++    Ok(buf.iter().map(|b| (b'A' + (b % 26)) as char).collect())
++}
+diff --git a/crates/music-protocol/src/books/epub.rs b/crates/music-protocol/src/books/epub.rs
+new file mode 100644
+index 0000000..32a1eb2
+--- /dev/null
++++ b/crates/music-protocol/src/books/epub.rs
+@@ -0,0 +1,406 @@
++//! Bounded EPUB (ZIP) extraction and OPF metadata reader.
++//!
++//! Uses `flate2` (already in the workspace) so no extra ZIP crate is needed.
++
++use anyhow::{Context, Result, bail, ensure};
++use flate2::read::DeflateDecoder;
++use std::io::Read;
++use std::path::Path;
++
++const MAX_ENTRIES: usize = 10_000;
++const MAX_TOTAL_UNCOMPRESSED: u64 = 512 * 1024 * 1024;
++const MAX_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
++
++/// Extracted EPUB file entry with a validated relative forward-slash path.
++#[derive(Clone, Debug)]
++pub struct EpubFileEntry {
++    pub rel_path: String,
++    pub data: Vec<u8>,
++}
++
++/// Parsed EPUB metadata and unpacked entries.
++#[derive(Clone, Debug)]
++pub struct ParsedEpub {
++    pub title: String,
++    pub author: String,
++    pub entries: Vec<EpubFileEntry>,
++}
++
++/// Read an `.epub` file from disk, unpack its ZIP entries in memory (bounded),
++/// and extract `<dc:title>` and `<dc:creator>` from the OPF package document.
++pub fn read_epub(path: &Path) -> Result<ParsedEpub> {
++    let zip_bytes =
++        std::fs::read(path).with_context(|| format!("reading EPUB {}", path.display()))?;
++    parse_epub_bytes(
++        &zip_bytes,
++        path.file_stem()
++            .and_then(|s| s.to_str())
++            .unwrap_or("Untitled"),
++    )
++}
++
++pub fn parse_epub_bytes(zip_bytes: &[u8], fallback_title: &str) -> Result<ParsedEpub> {
++    let entries = unpack_zip_entries(zip_bytes)?;
++    let (title, author) = extract_opf_metadata(&entries, fallback_title);
++    Ok(ParsedEpub {
++        title,
++        author,
++        entries,
++    })
++}
++
++fn unpack_zip_entries(data: &[u8]) -> Result<Vec<EpubFileEntry>> {
++    let eocd_pos = find_eocd(data)?;
++    let total_entries = u16::from_le_bytes(data[eocd_pos + 10..eocd_pos + 12].try_into()?) as usize;
++    let cd_offset = u32::from_le_bytes(data[eocd_pos + 16..eocd_pos + 20].try_into()?) as usize;
++    ensure!(
++        total_entries <= MAX_ENTRIES,
++        "EPUB has too many ZIP entries ({total_entries})"
++    );
++    ensure!(
++        cd_offset <= eocd_pos,
++        "invalid ZIP central directory offset"
++    );
++
++    let mut pos = cd_offset;
++    let mut total_uncompressed: u64 = 0;
++    let mut out = Vec::with_capacity(total_entries);
++
++    for _ in 0..total_entries {
++        ensure!(
++            pos + 46 <= data.len() && &data[pos..pos + 4] == b"PK\x01\x02",
++            "corrupt ZIP central directory header"
++        );
++        let method = u16::from_le_bytes(data[pos + 10..pos + 12].try_into()?);
++        let comp_size = u32::from_le_bytes(data[pos + 20..pos + 24].try_into()?) as u64;
++        let uncomp_size = u32::from_le_bytes(data[pos + 24..pos + 28].try_into()?) as u64;
++        let name_len = u16::from_le_bytes(data[pos + 28..pos + 30].try_into()?) as usize;
++        let extra_len = u16::from_le_bytes(data[pos + 30..pos + 32].try_into()?) as usize;
++        let comment_len = u16::from_le_bytes(data[pos + 32..pos + 34].try_into()?) as usize;
++        let local_offset = u32::from_le_bytes(data[pos + 42..pos + 46].try_into()?) as usize;
++
++        let name_start = pos + 46;
++        let name_end = name_start + name_len;
++        ensure!(name_end <= data.len(), "truncated ZIP filename");
++        let raw_name = std::str::from_utf8(&data[name_start..name_end])
++            .context("non-UTF-8 entry name in EPUB")?;
++        pos = name_end + extra_len + comment_len;
++
++        // Skip directory entries; directories are created implicitly when uploading.
++        if raw_name.ends_with('/') {
++            continue;
++        }
++        let rel_path = sanitize_zip_rel_path(raw_name)?;
++
++        ensure!(
++            uncomp_size <= MAX_ENTRY_BYTES,
++            "EPUB entry {rel_path} exceeds size limit"
++        );
++        total_uncompressed = total_uncompressed
++            .checked_add(uncomp_size)
++            .context("EPUB total size overflow")?;
++        ensure!(
++            total_uncompressed <= MAX_TOTAL_UNCOMPRESSED,
++            "EPUB total uncompressed size exceeds limit"
++        );
++
++        ensure!(
++            local_offset + 30 <= data.len()
++                && &data[local_offset..local_offset + 4] == b"PK\x03\x04",
++            "corrupt ZIP local file header for {rel_path}"
++        );
++        let l_name_len =
++            u16::from_le_bytes(data[local_offset + 26..local_offset + 28].try_into()?) as usize;
++        let l_extra_len =
++            u16::from_le_bytes(data[local_offset + 28..local_offset + 30].try_into()?) as usize;
++        let payload_start = local_offset + 30 + l_name_len + l_extra_len;
++        let payload_end = payload_start + comp_size as usize;
++        ensure!(
++            payload_end <= data.len(),
++            "truncated ZIP payload for {rel_path}"
++        );
++        let compressed = &data[payload_start..payload_end];
++
++        let decompressed = match method {
++            0 => {
++                ensure!(
++                    comp_size == uncomp_size,
++                    "stored ZIP entry size mismatch for {rel_path}"
++                );
++                compressed.to_vec()
++            }
++            8 => {
++                let decoder = DeflateDecoder::new(compressed);
++                let mut buf = Vec::with_capacity(uncomp_size as usize);
++                decoder
++                    .take(MAX_ENTRY_BYTES + 1)
++                    .read_to_end(&mut buf)
++                    .with_context(|| format!("deflating EPUB entry {rel_path}"))?;
++                ensure!(
++                    buf.len() as u64 == uncomp_size,
++                    "deflated size mismatch for {rel_path}"
++                );
++                buf
++            }
++            other => bail!("unsupported ZIP compression method {other} for {rel_path}"),
++        };
++
++        out.push(EpubFileEntry {
++            rel_path,
++            data: decompressed,
++        });
++    }
++
++    Ok(out)
++}
++
++fn find_eocd(data: &[u8]) -> Result<usize> {
++    if data.len() < 22 {
++        bail!("file is too small to be a valid EPUB/ZIP archive");
++    }
++    let min_pos = data.len().saturating_sub(22 + 65_535);
++    for pos in (min_pos..=data.len() - 22).rev() {
++        if &data[pos..pos + 4] == b"PK\x05\x06" {
++            let comment_len = u16::from_le_bytes(data[pos + 20..pos + 22].try_into()?) as usize;
++            if pos + 22 + comment_len == data.len() {
++                return Ok(pos);
++            }
++        }
++    }
++    bail!("EPUB is missing ZIP end-of-central-directory record")
++}
++
++fn sanitize_zip_rel_path(raw: &str) -> Result<String> {
++    ensure!(
++        !raw.is_empty() && !raw.starts_with('/') && !raw.contains('\\') && !raw.contains('\0'),
++        "unsafe path in EPUB: {raw}"
++    );
++    let mut parts = Vec::new();
++    for seg in raw.split('/') {
++        ensure!(
++            !seg.is_empty() && seg != "." && seg != "..",
++            "unsafe path segment in EPUB: {raw}"
++        );
++        parts.push(seg);
++    }
++    Ok(parts.join("/"))
++}
++
++fn extract_opf_metadata(entries: &[EpubFileEntry], fallback_title: &str) -> (String, String) {
++    let find_entry = |target: &str| -> Option<&[u8]> {
++        entries
++            .iter()
++            .find(|e| e.rel_path.eq_ignore_ascii_case(target))
++            .map(|e| e.data.as_slice())
++    };
++
++    let opf_path = find_entry("META-INF/container.xml")
++        .and_then(|bytes| std::str::from_utf8(bytes).ok())
++        .and_then(extract_rootfile_path);
++
++    let opf_xml = opf_path
++        .as_deref()
++        .and_then(find_entry)
++        .or_else(|| {
++            entries
++                .iter()
++                .find(|e| e.rel_path.to_ascii_lowercase().ends_with(".opf"))
++                .map(|e| e.data.as_slice())
++        })
++        .and_then(|bytes| std::str::from_utf8(bytes).ok());
++
++    let Some(xml) = opf_xml else {
++        return (fallback_title.to_string(), String::new());
++    };
++
++    let title = extract_xml_tag_text(xml, "dc:title")
++        .or_else(|| extract_xml_tag_text(xml, "title"))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| fallback_title.to_string());
++    let author = extract_xml_tag_text(xml, "dc:creator")
++        .or_else(|| extract_xml_tag_text(xml, "creator"))
++        .unwrap_or_default();
++    (title, author)
++}
++
++fn extract_rootfile_path(container_xml: &str) -> Option<String> {
++    let idx = container_xml.find("full-path=")?;
++    let rest = &container_xml[idx + "full-path=".len()..];
++    let quote = rest.chars().next()?;
++    if quote != '"' && quote != '\'' {
++        return None;
++    }
++    let inner = &rest[1..];
++    let end = inner.find(quote)?;
++    Some(inner[..end].to_string())
++}
++
++fn extract_xml_tag_text(xml: &str, tag: &str) -> Option<String> {
++    let open_prefix = format!("<{tag}");
++    let start_idx = xml.find(&open_prefix)?;
++    let after_prefix = &xml[start_idx + open_prefix.len()..];
++    // Ensure tag boundary (space, `>`, or `/`)
++    let next_ch = after_prefix.chars().next()?;
++    if !next_ch.is_whitespace() && next_ch != '>' {
++        return None;
++    }
++    let gt_idx = after_prefix.find('>')?;
++    let content_start = &after_prefix[gt_idx + 1..];
++    let close_tag = format!("</{tag}>");
++    let end_idx = content_start.find(&close_tag)?;
++    let raw = content_start[..end_idx].trim();
++    Some(unescape_xml(raw))
++}
++
++fn unescape_xml(s: &str) -> String {
++    s.replace("&amp;", "&")
++        .replace("&lt;", "<")
++        .replace("&gt;", ">")
++        .replace("&quot;", "\"")
++        .replace("&apos;", "'")
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_real_test_epub_if_present_or_synthetic_zip() {
++        // Minimal valid stored ZIP with container.xml and content.opf
++        let container = br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#;
++        let opf = br#"<?xml version="1.0"?><package><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test &amp; Book</dc:title><dc:creator>Ada Lovelace</dc:creator></metadata></package>"#;
++
++        let zip = build_stored_zip(&[
++            ("mimetype", b"application/epub+zip"),
++            ("META-INF/container.xml", container),
++            ("OEBPS/content.opf", opf),
++        ]);
++        let parsed = parse_epub_bytes(&zip, "fallback").unwrap();
++        assert_eq!(parsed.title, "Test & Book");
++        assert_eq!(parsed.author, "Ada Lovelace");
++        assert_eq!(parsed.entries.len(), 3);
++    }
++
++    #[test]
++    fn rejects_path_traversal_and_handles_deflate() {
++        use flate2::{Compression, write::DeflateEncoder};
++        use std::io::Write;
++
++        assert!(sanitize_zip_rel_path("../secret").is_err());
++        assert!(sanitize_zip_rel_path("/abs/path").is_err());
++        assert!(sanitize_zip_rel_path("a\\b").is_err());
++
++        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
++        let plain = b"hello epub deflate";
++        enc.write_all(plain).unwrap();
++        let deflated = enc.finish().unwrap();
++
++        let mut out = Vec::new();
++        let mut cd = Vec::new();
++        let name = b"OEBPS/ch1.xhtml";
++        out.extend_from_slice(b"PK\x03\x04");
++        out.extend_from_slice(&20u16.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&8u16.to_le_bytes()); // deflate
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&0u32.to_le_bytes());
++        out.extend_from_slice(&(deflated.len() as u32).to_le_bytes());
++        out.extend_from_slice(&(plain.len() as u32).to_le_bytes());
++        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(name);
++        out.extend_from_slice(&deflated);
++
++        cd.extend_from_slice(b"PK\x01\x02");
++        cd.extend_from_slice(&20u16.to_le_bytes());
++        cd.extend_from_slice(&20u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&8u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u32.to_le_bytes());
++        cd.extend_from_slice(&(deflated.len() as u32).to_le_bytes());
++        cd.extend_from_slice(&(plain.len() as u32).to_le_bytes());
++        cd.extend_from_slice(&(name.len() as u16).to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u16.to_le_bytes());
++        cd.extend_from_slice(&0u32.to_le_bytes());
++        cd.extend_from_slice(&0u32.to_le_bytes());
++        cd.extend_from_slice(name);
++
++        let cd_offset = out.len() as u32;
++        let cd_size = cd.len() as u32;
++        out.extend_from_slice(&cd);
++        out.extend_from_slice(b"PK\x05\x06");
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&1u16.to_le_bytes());
++        out.extend_from_slice(&1u16.to_le_bytes());
++        out.extend_from_slice(&cd_size.to_le_bytes());
++        out.extend_from_slice(&cd_offset.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++
++        let parsed = parse_epub_bytes(&out, "fallback").unwrap();
++        assert_eq!(parsed.entries.len(), 1);
++        assert_eq!(parsed.entries[0].data, plain);
++    }
++
++    fn build_stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
++        let mut out = Vec::new();
++        let mut cd = Vec::new();
++        for (name, data) in files {
++            let offset = out.len() as u32;
++            let name_bytes = name.as_bytes();
++            let size = data.len() as u32;
++            // Local file header
++            out.extend_from_slice(b"PK\x03\x04");
++            out.extend_from_slice(&20u16.to_le_bytes()); // version
++            out.extend_from_slice(&0u16.to_le_bytes()); // flags
++            out.extend_from_slice(&0u16.to_le_bytes()); // method=0 (stored)
++            out.extend_from_slice(&0u16.to_le_bytes()); // time
++            out.extend_from_slice(&0u16.to_le_bytes()); // date
++            out.extend_from_slice(&0u32.to_le_bytes()); // crc
++            out.extend_from_slice(&size.to_le_bytes());
++            out.extend_from_slice(&size.to_le_bytes());
++            out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
++            out.extend_from_slice(&0u16.to_le_bytes());
++            out.extend_from_slice(name_bytes);
++            out.extend_from_slice(data);
++
++            // Central directory header
++            cd.extend_from_slice(b"PK\x01\x02");
++            cd.extend_from_slice(&20u16.to_le_bytes());
++            cd.extend_from_slice(&20u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u32.to_le_bytes());
++            cd.extend_from_slice(&size.to_le_bytes());
++            cd.extend_from_slice(&size.to_le_bytes());
++            cd.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u16.to_le_bytes());
++            cd.extend_from_slice(&0u32.to_le_bytes());
++            cd.extend_from_slice(&offset.to_le_bytes());
++            cd.extend_from_slice(name_bytes);
++        }
++        let cd_offset = out.len() as u32;
++        let cd_size = cd.len() as u32;
++        out.extend_from_slice(&cd);
++        out.extend_from_slice(b"PK\x05\x06");
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
++        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
++        out.extend_from_slice(&cd_size.to_le_bytes());
++        out.extend_from_slice(&cd_offset.to_le_bytes());
++        out.extend_from_slice(&0u16.to_le_bytes());
++        out
++    }
++}
+diff --git a/crates/music-protocol/src/books/pdf.rs b/crates/music-protocol/src/books/pdf.rs
+new file mode 100644
+index 0000000..bfc9d5c
+--- /dev/null
++++ b/crates/music-protocol/src/books/pdf.rs
+@@ -0,0 +1,126 @@
++//! Bounded PDF reader and lightweight `/Info` metadata extractor.
++
++use anyhow::{Context, Result, ensure};
++use std::path::Path;
++
++const MAX_PDF_BYTES: usize = 512 * 1024 * 1024;
++
++#[derive(Clone, Debug)]
++pub struct ParsedPdf {
++    pub title: String,
++    pub author: String,
++    pub bytes: Vec<u8>,
++}
++
++/// Read a `.pdf` file, verify its `%PDF-` header, and extract `/Title` and `/Author`
++/// if present in an uncompressed `/Info` dictionary.
++pub fn read_pdf(path: &Path) -> Result<ParsedPdf> {
++    let meta = std::fs::metadata(path).with_context(|| format!("stat PDF {}", path.display()))?;
++    ensure!(
++        meta.len() > 0 && meta.len() <= MAX_PDF_BYTES as u64,
++        "PDF size {} is out of bounds (1..={MAX_PDF_BYTES})",
++        meta.len()
++    );
++    let bytes = std::fs::read(path).with_context(|| format!("reading PDF {}", path.display()))?;
++    let fallback_title = path
++        .file_stem()
++        .and_then(|s| s.to_str())
++        .unwrap_or("Untitled");
++    parse_pdf_bytes(bytes, fallback_title)
++}
++
++pub fn parse_pdf_bytes(bytes: Vec<u8>, fallback_title: &str) -> Result<ParsedPdf> {
++    ensure!(
++        bytes.starts_with(b"%PDF-"),
++        "file does not start with %PDF- signature"
++    );
++    let title = extract_pdf_info_string(&bytes, b"/Title")
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| fallback_title.to_string());
++    let author = extract_pdf_info_string(&bytes, b"/Author").unwrap_or_default();
++    Ok(ParsedPdf {
++        title,
++        author,
++        bytes,
++    })
++}
++
++fn extract_pdf_info_string(data: &[u8], key: &[u8]) -> Option<String> {
++    let pos = data.windows(key.len()).position(|w| w == key)?;
++    let mut i = pos + key.len();
++    while i < data.len() && data[i].is_ascii_whitespace() {
++        i += 1;
++    }
++    if i >= data.len() || data[i] != b'(' {
++        return None;
++    }
++    i += 1;
++    let mut raw = Vec::new();
++    let mut depth = 1usize;
++    let mut escaped = false;
++    while i < data.len() && raw.len() < 1024 {
++        let b = data[i];
++        i += 1;
++        if escaped {
++            raw.push(match b {
++                b'n' => b'\n',
++                b'r' => b'\r',
++                b't' => b'\t',
++                other => other,
++            });
++            escaped = false;
++            continue;
++        }
++        match b {
++            b'\\' => escaped = true,
++            b'(' => {
++                depth += 1;
++                raw.push(b);
++            }
++            b')' => {
++                depth -= 1;
++                if depth == 0 {
++                    break;
++                }
++                raw.push(b);
++            }
++            other => raw.push(other),
++        }
++    }
++    if raw.starts_with(&[0xFE, 0xFF]) && raw.len() >= 2 && raw.len() % 2 == 0 {
++        let utf16: Vec<u16> = raw[2..]
++            .as_chunks::<2>()
++            .0
++            .iter()
++            .map(|c| u16::from_be_bytes([c[0], c[1]]))
++            .collect();
++        String::from_utf16(&utf16)
++            .ok()
++            .map(|s| s.trim().to_string())
++    } else {
++        String::from_utf8(raw).ok().map(|s| s.trim().to_string())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn extracts_pdf_title_and_author_or_falls_back() {
++        let pdf = b"%PDF-1.4\n1 0 obj\n<< /Title (My Book) /Author (Jane Doe) >>\nendobj\n";
++        let parsed = parse_pdf_bytes(pdf.to_vec(), "fallback").unwrap();
++        assert_eq!(parsed.title, "My Book");
++        assert_eq!(parsed.author, "Jane Doe");
++
++        let bare = b"%PDF-1.7\n%%EOF\n";
++        let parsed2 = parse_pdf_bytes(bare.to_vec(), "test_book_pdf").unwrap();
++        assert_eq!(parsed2.title, "test_book_pdf");
++        assert_eq!(parsed2.author, "");
++    }
++
++    #[test]
++    fn rejects_non_pdf() {
++        assert!(parse_pdf_bytes(b"NOT A PDF".to_vec(), "x").is_err());
++    }
++}
+diff --git a/crates/music-protocol/src/books/plist_catalog.rs b/crates/music-protocol/src/books/plist_catalog.rs
+new file mode 100644
+index 0000000..7eda633
+--- /dev/null
++++ b/crates/music-protocol/src/books/plist_catalog.rs
+@@ -0,0 +1,261 @@
++//! Parsing and serialization of `/Books/Books.plist` and `/Books/Sync/Books.plist`.
++
++use anyhow::{Context, Result, bail};
++use plist::{Date, Dictionary, Value};
++use std::time::SystemTime;
++
++/// Supported book formats for the `Book` ATC dataclass.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum BookFormat {
++    Epub,
++    Pdf,
++}
++
++impl BookFormat {
++    pub fn extension(self) -> &'static str {
++        match self {
++            Self::Epub => "epub",
++            Self::Pdf => "pdf",
++        }
++    }
++
++    pub fn mime_type(self) -> &'static str {
++        match self {
++            Self::Epub => "application/epub",
++            Self::Pdf => "application/pdf",
++        }
++    }
++
++    pub fn from_extension(ext: &str) -> Option<Self> {
++        match ext.to_ascii_lowercase().as_str() {
++            "epub" => Some(Self::Epub),
++            "pdf" => Some(Self::Pdf),
++            _ => None,
++        }
++    }
++}
++
++/// A single `<dict>` entry inside `Books.plist -> Books`.
++#[derive(Clone, Debug)]
++pub struct BookEntry {
++    pub persistent_id: String,
++    pub name: String,
++    pub artist: String,
++    pub sort_name: String,
++    pub extension: String,
++    pub mime_type: String,
++    pub path: String,
++    raw: Dictionary,
++}
++
++impl BookEntry {
++    /// Construct a new entry ready to be added to `/Books/Sync/Books.plist`.
++    pub fn new(
++        persistent_id: String,
++        format: BookFormat,
++        name: String,
++        artist: String,
++        sort_name: String,
++    ) -> Self {
++        let mut raw = Dictionary::new();
++        raw.insert("Apple ID".into(), Value::String(String::new()));
++        raw.insert("Artist".into(), Value::String(artist.clone()));
++        raw.insert("DSID".into(), Value::String(String::new()));
++        raw.insert(
++            "Extension".into(),
++            Value::String(format.extension().to_string()),
++        );
++        raw.insert("Flavor".into(), Value::String(String::new()));
++        raw.insert("Genre".into(), Value::String(String::new()));
++        raw.insert("Has Artwork".into(), Value::Boolean(false));
++        raw.insert("Is Protected".into(), Value::Boolean(false));
++        raw.insert("Item ID".into(), Value::String(String::new()));
++        raw.insert("Kind".into(), Value::String("unknown".to_string()));
++        raw.insert(
++            "MIME Type".into(),
++            Value::String(format.mime_type().to_string()),
++        );
++        raw.insert("Name".into(), Value::String(name.clone()));
++        raw.insert("Package Hash".into(), Value::String(String::new()));
++        raw.insert(
++            "Page Progression Direction".into(),
++            Value::String("default".to_string()),
++        );
++        raw.insert("Path".into(), Value::String(String::new()));
++        raw.insert("Persistent ID".into(), Value::String(persistent_id.clone()));
++        raw.insert("Publication Version".into(), Value::Integer(0.into()));
++        raw.insert("Publisher Unique ID".into(), Value::String(String::new()));
++        let secs = SystemTime::now()
++            .duration_since(SystemTime::UNIX_EPOCH)
++            .unwrap_or_default()
++            .as_secs();
++        let release_time = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);
++        raw.insert("Release Date".into(), Value::Date(Date::from(release_time)));
++        raw.insert("Sort Name".into(), Value::String(sort_name.clone()));
++        raw.insert("Storefront ID".into(), Value::String(String::new()));
++
++        Self {
++            persistent_id,
++            name,
++            artist,
++            sort_name,
++            extension: format.extension().to_string(),
++            mime_type: format.mime_type().to_string(),
++            path: String::new(),
++            raw,
++        }
++    }
++
++    /// Parse from an existing plist dictionary, preserving any extra keys.
++    pub fn from_dict(dict: Dictionary) -> Result<Self> {
++        let get_str = |k: &str| -> String {
++            dict.get(k)
++                .and_then(|v| v.as_string())
++                .unwrap_or_default()
++                .to_string()
++        };
++        let persistent_id = get_str("Persistent ID");
++        if persistent_id.is_empty() {
++            bail!("book entry in Books.plist is missing Persistent ID");
++        }
++        Ok(Self {
++            name: get_str("Name"),
++            artist: get_str("Artist"),
++            sort_name: get_str("Sort Name"),
++            extension: get_str("Extension"),
++            mime_type: get_str("MIME Type"),
++            path: get_str("Path"),
++            persistent_id,
++            raw: dict,
++        })
++    }
++
++    pub fn to_value(&self) -> Value {
++        Value::Dictionary(self.raw.clone())
++    }
++}
++
++/// Parse `/Books/Books.plist` (XML or binary plist) into a list of `BookEntry`.
++pub fn parse_books_plist(bytes: &[u8]) -> Result<Vec<BookEntry>> {
++    let value = plist::from_bytes::<Value>(bytes).context("parsing Books.plist")?;
++    let root = value
++        .as_dictionary()
++        .context("Books.plist root must be a dictionary")?;
++    let Some(books_val) = root.get("Books") else {
++        return Ok(Vec::new());
++    };
++    let arr = books_val
++        .as_array()
++        .context("Books.plist 'Books' field must be an array")?;
++    let mut entries = Vec::with_capacity(arr.len());
++    for item in arr {
++        let dict = item
++            .as_dictionary()
++            .cloned()
++            .context("each item in Books.plist 'Books' must be a dictionary")?;
++        entries.push(BookEntry::from_dict(dict)?);
++    }
++    Ok(entries)
++}
++
++/// Serialize a list of `BookEntry` as UTF-8 XML plist for `/Books/Sync/Books.plist`.
++pub fn encode_books_plist_xml(entries: &[BookEntry]) -> Result<Vec<u8>> {
++    let mut root = Dictionary::new();
++    let arr: Vec<Value> = entries.iter().map(BookEntry::to_value).collect();
++    root.insert("Books".into(), Value::Array(arr));
++    let mut out = Vec::new();
++    plist::to_writer_xml(&mut out, &Value::Dictionary(root))
++        .context("encoding Books.plist as XML")?;
++    Ok(out)
++}
++
++/// Generate a fresh uppercase UUID v4 string (`XXXXXXXX-XXXX-4XXX-YXXX-XXXXXXXXXXXX`).
++pub fn new_uppercase_uuid_v4() -> Result<String> {
++    let mut bytes = [0u8; 16];
++    read_random_bytes(&mut bytes)?;
++    bytes[6] = (bytes[6] & 0x0f) | 0x40;
++    bytes[8] = (bytes[8] & 0x3f) | 0x80;
++    Ok(format!(
++        "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
++        bytes[0],
++        bytes[1],
++        bytes[2],
++        bytes[3],
++        bytes[4],
++        bytes[5],
++        bytes[6],
++        bytes[7],
++        bytes[8],
++        bytes[9],
++        bytes[10],
++        bytes[11],
++        bytes[12],
++        bytes[13],
++        bytes[14],
++        bytes[15]
++    ))
++}
++
++fn read_random_bytes(buf: &mut [u8]) -> Result<()> {
++    use std::io::Read;
++    let mut f = std::fs::File::open("/dev/urandom").context("opening /dev/urandom for UUID")?;
++    f.read_exact(buf)
++        .context("reading random bytes from /dev/urandom")?;
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn roundtrip_xml_books_plist_preserves_entries_and_empty_list() {
++        let empty = encode_books_plist_xml(&[]).unwrap();
++        let parsed_empty = parse_books_plist(&empty).unwrap();
++        assert!(parsed_empty.is_empty());
++
++        let e1 = BookEntry::new(
++            "4BE13442-5597-B549-8C3C-921A7B35A85A".into(),
++            BookFormat::Epub,
++            "Az aratás hajnala".into(),
++            "Suzanne Collins".into(),
++            "test_book_1".into(),
++        );
++        let e2 = BookEntry::new(
++            "4F50A9EB-E6F3-8F4B-A472-93B8AB914A59".into(),
++            BookFormat::Pdf,
++            "test_book_pdf".into(),
++            String::new(),
++            "test_book_pdf".into(),
++        );
++        let xml = encode_books_plist_xml(&[e1, e2]).unwrap();
++        let text = std::str::from_utf8(&xml).unwrap();
++        assert!(text.contains("<string>application/epub</string>"));
++        assert!(text.contains("<string>application/pdf</string>"));
++
++        let parsed = parse_books_plist(&xml).unwrap();
++        assert_eq!(parsed.len(), 2);
++        assert_eq!(
++            parsed[0].persistent_id,
++            "4BE13442-5597-B549-8C3C-921A7B35A85A"
++        );
++        assert_eq!(parsed[0].artist, "Suzanne Collins");
++        assert_eq!(parsed[1].extension, "pdf");
++        assert_eq!(parsed[1].mime_type, "application/pdf");
++    }
++
++    #[test]
++    fn uuid_v4_format_is_uppercase_and_valid() {
++        let u = new_uppercase_uuid_v4().unwrap();
++        assert_eq!(u.len(), 36);
++        assert_eq!(u.as_bytes()[8], b'-');
++        assert_eq!(u.as_bytes()[13], b'-');
++        assert_eq!(u.as_bytes()[14], b'4');
++        assert_eq!(u.as_bytes()[18], b'-');
++        assert_eq!(u.as_bytes()[23], b'-');
++        assert!(
++            u.chars()
++                .all(|c| c == '-' || c.is_ascii_hexdigit() && !c.is_ascii_lowercase())
++        );
++    }
++}
+diff --git a/crates/music-protocol/src/books/session.rs b/crates/music-protocol/src/books/session.rs
+new file mode 100644
+index 0000000..fa597cf
+--- /dev/null
++++ b/crates/music-protocol/src/books/session.rs
+@@ -0,0 +1,698 @@
++//! Live `com.apple.atc` + AFC session for the `Book` dataclass (EPUB & PDF).
++
++use super::epub::{self, ParsedEpub};
++use super::pdf::{self, ParsedPdf};
++use super::plist_catalog::{
++    BookEntry, BookFormat, encode_books_plist_xml, new_uppercase_uuid_v4, parse_books_plist,
++};
++use crate::catalogue::identity;
++use crate::protocol::{afc as afc_proto, framing::Atc, signing};
++use anyhow::{Context, Result, bail, ensure};
++use idevice::{
++    IdeviceService,
++    afc::{AfcClient, errors::AfcError, opcode::AfcFopenMode},
++    provider::IdeviceProvider,
++};
++use plist::{Dictionary, Value};
++use std::collections::{BTreeSet, HashMap};
++use std::path::Path;
++use std::time::Duration;
++use tokio::time::{Instant, timeout_at};
++
++const SESSION_TIMEOUT: Duration = Duration::from_secs(300);
++const MAX_PLIST_READ: usize = 32 * 1024 * 1024;
++const BOOKS_PLIST_PATH: &str = "/Books/Books.plist";
++const SYNC_BOOKS_PLIST_PATH: &str = "/Books/Sync/Books.plist";
++const ITUNES_PREFS_PATH: &str = "/iTunes_Control/iTunes/iTunesPrefs";
++
++enum PendingAsset {
++    Epub(ParsedEpub),
++    Pdf(ParsedPdf),
++}
++
++impl PendingAsset {
++    fn format(&self) -> BookFormat {
++        match self {
++            Self::Epub(_) => BookFormat::Epub,
++            Self::Pdf(_) => BookFormat::Pdf,
++        }
++    }
++}
++
++/// Summary of a completed `Book` sync operation.
++#[derive(Clone, Debug)]
++pub struct BookSyncReport {
++    pub added: Vec<BookEntry>,
++    pub removed_ids: Vec<String>,
++    pub total_books: usize,
++}
++
++/// Read the current USB-synced books from `/Books/Books.plist` via AFC.
++pub async fn list_books(provider: &dyn IdeviceProvider) -> Result<Vec<BookEntry>> {
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC to list books")?;
++    read_books_plist_if_present(&mut afc).await
++}
++
++/// Add one or more `.epub` / `.pdf` files to the device's Apple Books library.
++pub async fn add_books(
++    provider: &dyn IdeviceProvider,
++    files: &[&Path],
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<BookSyncReport> {
++    ensure!(!files.is_empty(), "no book files provided");
++    validate_host_name(host_name)?;
++
++    let mut prepared: Vec<(BookEntry, PendingAsset)> = Vec::with_capacity(files.len());
++    for &path in files {
++        let ext = path
++            .extension()
++            .and_then(|s| s.to_str())
++            .and_then(BookFormat::from_extension)
++            .with_context(|| format!("unsupported book extension: {}", path.display()))?;
++        let sort_name = path
++            .file_stem()
++            .and_then(|s| s.to_str())
++            .unwrap_or("book")
++            .to_string();
++        let uuid = new_uppercase_uuid_v4()?;
++        let (entry, asset) = match ext {
++            BookFormat::Epub => {
++                let parsed = epub::read_epub(path)?;
++                let entry = BookEntry::new(
++                    uuid,
++                    BookFormat::Epub,
++                    parsed.title.clone(),
++                    parsed.author.clone(),
++                    sort_name,
++                );
++                (entry, PendingAsset::Epub(parsed))
++            }
++            BookFormat::Pdf => {
++                let parsed = pdf::read_pdf(path)?;
++                let entry = BookEntry::new(
++                    uuid,
++                    BookFormat::Pdf,
++                    parsed.title.clone(),
++                    parsed.author.clone(),
++                    sort_name,
++                );
++                (entry, PendingAsset::Pdf(parsed))
++            }
++        };
++        prepared.push((entry, asset));
++    }
++
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC for book sync")?;
++    let mut entries = read_books_plist_if_present(&mut afc).await?;
++    let mut pending_map: HashMap<String, PendingAsset> = HashMap::new();
++    let mut added = Vec::with_capacity(prepared.len());
++    for (entry, asset) in prepared {
++        pending_map.insert(entry.persistent_id.clone(), asset);
++        added.push(entry.clone());
++        entries.push(entry);
++    }
++
++    run_book_sync_session(
++        provider,
++        &mut afc,
++        &entries,
++        &mut pending_map,
++        host_name,
++        trace_dir,
++    )
++    .await?;
++
++    Ok(BookSyncReport {
++        added,
++        removed_ids: Vec::new(),
++        total_books: entries.len(),
++    })
++}
++
++/// Remove specific books by their `Persistent ID` UUID (case-insensitive).
++pub async fn remove_books(
++    provider: &dyn IdeviceProvider,
++    uuids: &[String],
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<BookSyncReport> {
++    ensure!(!uuids.is_empty(), "no book UUIDs provided for removal");
++    validate_host_name(host_name)?;
++
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC for book removal")?;
++    let existing = read_books_plist_if_present(&mut afc).await?;
++
++    let targets: BTreeSet<String> = uuids.iter().map(|u| u.to_ascii_uppercase()).collect();
++    let mut removed_ids = Vec::new();
++    let mut remaining = Vec::new();
++    for entry in existing {
++        if targets.contains(&entry.persistent_id.to_ascii_uppercase()) {
++            removed_ids.push(entry.persistent_id);
++        } else {
++            remaining.push(entry);
++        }
++    }
++    ensure!(
++        !removed_ids.is_empty(),
++        "none of the requested book UUIDs were found on the device"
++    );
++
++    let mut empty_assets = HashMap::new();
++    run_book_sync_session(
++        provider,
++        &mut afc,
++        &remaining,
++        &mut empty_assets,
++        host_name,
++        trace_dir,
++    )
++    .await?;
++
++    Ok(BookSyncReport {
++        added: Vec::new(),
++        removed_ids,
++        total_books: remaining.len(),
++    })
++}
++
++/// Remove all USB-synced books from the device by syncing an empty `Books` list.
++pub async fn clear_books(
++    provider: &dyn IdeviceProvider,
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<BookSyncReport> {
++    validate_host_name(host_name)?;
++
++    let mut afc = afc_proto::connect_checked(provider)
++        .await
++        .context("connecting AFC for book clear")?;
++    let existing = read_books_plist_if_present(&mut afc).await?;
++    let removed_ids: Vec<String> = existing.iter().map(|e| e.persistent_id.clone()).collect();
++    if removed_ids.is_empty() {
++        return Ok(BookSyncReport {
++            added: Vec::new(),
++            removed_ids,
++            total_books: 0,
++        });
++    }
++
++    let mut empty_assets = HashMap::new();
++    run_book_sync_session(
++        provider,
++        &mut afc,
++        &[],
++        &mut empty_assets,
++        host_name,
++        trace_dir,
++    )
++    .await?;
++
++    Ok(BookSyncReport {
++        added: Vec::new(),
++        removed_ids,
++        total_books: 0,
++    })
++}
++
++async fn run_book_sync_session(
++    provider: &dyn IdeviceProvider,
++    afc: &mut AfcClient,
++    desired_books: &[BookEntry],
++    pending_assets: &mut HashMap<String, PendingAsset>,
++    host_name: &str,
++    trace_dir: &Path,
++) -> Result<()> {
++    let deadline = Instant::now() + SESSION_TIMEOUT;
++    let library_id = read_library_id_or_default(afc).await;
++    ensure_book_directories(afc).await?;
++
++    let mut atc = timeout_at(deadline, Atc::connect(provider))
++        .await
++        .context("timed out connecting to com.apple.atc")?
++        .context("connecting to com.apple.atc")?;
++    let mut seq = 0usize;
++
++    // 1. PowerAssertion(true), Capabilities, RequestingSync, Ping
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(true))])),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(0.into())),
++            ("Command", Value::String("Capabilities".into())),
++            (
++                "Params",
++                dict([("LibraryID", Value::String(library_id.clone()))]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("RequestingSync".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "Dataclasses",
++                        Value::Array(vec![
++                            Value::String("Book".into()),
++                            Value::String("Keybag".into()),
++                        ]),
++                    ),
++                    (
++                        "DataclassAnchors",
++                        dict([("Book", Value::String("0".into()))]),
++                    ),
++                    (
++                        "HostInfo",
++                        dict([
++                            ("SyncHostName", Value::String(host_name.into())),
++                            ("Version", Value::String("n/a".into())),
++                            ("LibraryID", Value::String(library_id)),
++                            ("Wakeable", Value::Integer(0.into())),
++                            ("Grappa", Value::Data(signing::HOST_REQUEST.to_vec())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("Ping".into())),
++        ]),
++    )
++    .await?;
++
++    // 2. Wait for ReadyForSync
++    loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        let cmd = command_name(&msg);
++        match cmd.as_deref() {
++            Some("ReadyForSync") => break,
++            Some("SyncFailed") => {
++                bail!("device rejected Book sync with SyncFailed: {msg:?}");
++            }
++            Some("ConnectionInvalid") => {
++                bail!("device closed Book sync with ConnectionInvalid before ReadyForSync");
++            }
++            Some("Ping") => {
++                send_atc(
++                    &mut atc,
++                    &mut seq,
++                    trace_dir,
++                    deadline,
++                    dict([
++                        ("Session", Value::Integer(1.into())),
++                        ("Command", Value::String("Pong".into())),
++                    ]),
++                )
++                .await?;
++            }
++            _ => {}
++        }
++    }
++
++    // 3. Write /Books/Sync/Books.plist via AFC
++    let sync_xml = encode_books_plist_xml(desired_books)?;
++    remove_if_exists(afc, SYNC_BOOKS_PLIST_PATH).await?;
++    write_afc_file(afc, SYNC_BOOKS_PLIST_PATH, &sync_xml).await?;
++
++    // 4. Send FinishedSyncingMetadata
++    send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("FinishedSyncingMetadata".into())),
++            (
++                "Params",
++                dict([
++                    (
++                        "DataclassAnchors",
++                        dict([("Book", Value::String("1".into()))]),
++                    ),
++                    (
++                        "SyncTypes",
++                        dict([
++                            ("Book", Value::String("1".into())),
++                            ("Keybag", Value::String("1".into())),
++                        ]),
++                    ),
++                ]),
++            ),
++        ]),
++    )
++    .await?;
++
++    // 5. Handle AssetManifest (if adding) and wait for SyncFinished
++    loop {
++        let msg = recv_atc_plist(&mut atc, deadline).await?;
++        match command_name(&msg).as_deref() {
++            Some("SyncFinished") => break,
++            Some("AssetManifest") => {
++                let requested_ids = extract_book_asset_ids(&msg);
++                if !requested_ids.is_empty() {
++                    send_atc(
++                        &mut atc,
++                        &mut seq,
++                        trace_dir,
++                        deadline,
++                        dict([
++                            ("Session", Value::Integer(1.into())),
++                            ("Command", Value::String("SyncStatus".into())),
++                            (
++                                "Params",
++                                dict([(
++                                    "StatusMessage",
++                                    Value::String("Syncing\nPreparing to copy items".into()),
++                                )]),
++                            ),
++                        ]),
++                    )
++                    .await?;
++                }
++                for asset_id in requested_ids {
++                    let asset = pending_assets.remove(&asset_id).with_context(|| {
++                        format!("device requested unexpected Book AssetID {asset_id}")
++                    })?;
++                    send_file_progress(&mut atc, &mut seq, trace_dir, deadline, &asset_id, 0.0)
++                        .await?;
++                    let ext = asset.format().extension();
++                    upload_book_asset(afc, &asset_id, asset).await?;
++                    send_file_progress(&mut atc, &mut seq, trace_dir, deadline, &asset_id, 1.0)
++                        .await?;
++                    send_atc(
++                        &mut atc,
++                        &mut seq,
++                        trace_dir,
++                        deadline,
++                        dict([
++                            ("Session", Value::Integer(1.into())),
++                            ("Command", Value::String("FileComplete".into())),
++                            (
++                                "Params",
++                                dict([
++                                    ("AssetID", Value::String(asset_id.clone())),
++                                    (
++                                        "AssetPath",
++                                        Value::String(format!("Books/{asset_id}.{ext}")),
++                                    ),
++                                    ("Dataclass", Value::String("Book".into())),
++                                ]),
++                            ),
++                        ]),
++                    )
++                    .await?;
++                }
++            }
++            Some("SyncFailed") => {
++                bail!("Book sync failed on device: {msg:?}");
++            }
++            Some("ConnectionInvalid") => {
++                bail!("device terminated Book sync unexpectedly with ConnectionInvalid");
++            }
++            _ => {}
++        }
++    }
++
++    // 6. Close session cleanly
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("PowerAssertion".into())),
++            ("Params", dict([("Enabled", Value::Boolean(false))])),
++        ]),
++    )
++    .await;
++    let _ = send_atc(
++        &mut atc,
++        &mut seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("ConnectionInvalid".into())),
++        ]),
++    )
++    .await;
++
++    Ok(())
++}
++
++async fn send_file_progress(
++    atc: &mut Atc,
++    seq: &mut usize,
++    trace_dir: &Path,
++    deadline: Instant,
++    asset_id: &str,
++    progress: f64,
++) -> Result<()> {
++    send_atc(
++        atc,
++        seq,
++        trace_dir,
++        deadline,
++        dict([
++            ("Session", Value::Integer(1.into())),
++            ("Command", Value::String("FileProgress".into())),
++            (
++                "Params",
++                dict([
++                    ("OverallProgress", Value::Real(progress)),
++                    ("AssetProgress", Value::Real(progress)),
++                    ("AssetID", Value::String(asset_id.into())),
++                    ("Dataclass", Value::String("Book".into())),
++                ]),
++            ),
++        ]),
++    )
++    .await
++}
++
++async fn upload_book_asset(afc: &mut AfcClient, asset_id: &str, asset: PendingAsset) -> Result<()> {
++    match asset {
++        PendingAsset::Epub(epub) => {
++            let root = format!("/Airlock/Book/{asset_id}");
++            remove_if_exists(afc, &root).await?;
++            ensure_dir(afc, &root).await?;
++            let mut created_dirs: BTreeSet<String> = BTreeSet::new();
++            for entry in &epub.entries {
++                if let Some((parent, _)) = entry.rel_path.rsplit_once('/') {
++                    let mut cur = root.clone();
++                    for seg in parent.split('/') {
++                        cur.push('/');
++                        cur.push_str(seg);
++                        if created_dirs.insert(cur.clone()) {
++                            ensure_dir(afc, &cur).await?;
++                        }
++                    }
++                }
++                let dest = format!("{root}/{}", entry.rel_path);
++                write_afc_file(afc, &dest, &entry.data).await?;
++            }
++        }
++        PendingAsset::Pdf(pdf) => {
++            let dest = format!("/Airlock/Book/{asset_id}");
++            remove_if_exists(afc, &dest).await?;
++            write_afc_file(afc, &dest, &pdf.bytes).await?;
++        }
++    }
++    Ok(())
++}
++
++async fn read_books_plist_if_present(afc: &mut AfcClient) -> Result<Vec<BookEntry>> {
++    match read_afc_file_if_present(afc, BOOKS_PLIST_PATH, MAX_PLIST_READ).await? {
++        Some(bytes) if !bytes.is_empty() => parse_books_plist(&bytes),
++        _ => Ok(Vec::new()),
++    }
++}
++
++pub(crate) async fn read_library_id_or_default(afc: &mut AfcClient) -> String {
++    if let Ok(Some(bytes)) = read_afc_file_if_present(afc, ITUNES_PREFS_PATH, 64 * 1024).await
++        && let Ok(id) = identity::parse(&bytes)
++    {
++        return id.library_id().to_string();
++    }
++    "0000000000000001".to_string()
++}
++
++async fn ensure_book_directories(afc: &mut AfcClient) -> Result<()> {
++    for dir in ["/Airlock", "/Airlock/Book", "/Books", "/Books/Sync"] {
++        ensure_dir(afc, dir).await?;
++    }
++    Ok(())
++}
++
++pub(crate) async fn ensure_dir(afc: &mut AfcClient, path: &str) -> Result<()> {
++    match afc.mk_dir(path).await {
++        Ok(()) => Ok(()),
++        Err(idevice::IdeviceError::Afc(AfcError::ObjectExists)) => Ok(()),
++        Err(e) => {
++            // Some iOS versions return Success or DirNotEmpty/ObjectExists; verify via get_file_info
++            if afc.get_file_info(path).await.is_ok() {
++                Ok(())
++            } else {
++                Err(e).with_context(|| format!("creating AFC directory {path}"))
++            }
++        }
++    }
++}
++
++pub(crate) async fn remove_if_exists(afc: &mut AfcClient, path: &str) -> Result<()> {
++    match afc.get_file_info(path).await {
++        Ok(_) => afc
++            .remove_all(path)
++            .await
++            .with_context(|| format!("removing existing AFC path {path}")),
++        Err(idevice::IdeviceError::Afc(AfcError::ObjectNotFound)) => Ok(()),
++        Err(e) => Err(e).with_context(|| format!("checking AFC path {path}")),
++    }
++}
++
++pub(crate) async fn read_afc_file_if_present(
++    afc: &mut AfcClient,
++    path: &str,
++    max_bytes: usize,
++) -> Result<Option<Vec<u8>>> {
++    let info = match afc.get_file_info(path).await {
++        Ok(info) => info,
++        Err(idevice::IdeviceError::Afc(AfcError::ObjectNotFound)) => return Ok(None),
++        Err(e) => return Err(e).with_context(|| format!("stat AFC file {path}")),
++    };
++    ensure!(
++        info.size <= max_bytes,
++        "AFC file {path} ({} bytes) exceeds limit ({max_bytes})",
++        info.size
++    );
++    let mut fd = afc
++        .open(path, AfcFopenMode::RdOnly)
++        .await
++        .with_context(|| format!("opening AFC file {path}"))?;
++    let res = fd.read_entire().await;
++    let _ = fd.close().await;
++    let bytes = res.with_context(|| format!("reading AFC file {path}"))?;
++    Ok(Some(bytes))
++}
++
++pub(crate) async fn write_afc_file(afc: &mut AfcClient, path: &str, data: &[u8]) -> Result<()> {
++    let mut fd = afc
++        .open(path, AfcFopenMode::Rw)
++        .await
++        .with_context(|| format!("opening AFC file {path} for writing"))?;
++    let res = fd.write_entire(data).await;
++    let close_res = fd.close().await;
++    res.with_context(|| format!("writing AFC file {path}"))?;
++    close_res.with_context(|| format!("closing AFC file {path}"))?;
++    Ok(())
++}
++
++pub(crate) async fn send_atc(
++    atc: &mut Atc,
++    seq: &mut usize,
++    trace_dir: &Path,
++    deadline: Instant,
++    value: Value,
++) -> Result<()> {
++    *seq += 1;
++    timeout_at(deadline, atc.send_plist(&value, trace_dir, *seq))
++        .await
++        .context("timed out sending ATC plist")?
++}
++
++pub(crate) async fn recv_atc_plist(atc: &mut Atc, deadline: Instant) -> Result<Value> {
++    let frame = timeout_at(deadline, atc.read_frame())
++        .await
++        .context("timed out waiting for ATC frame")??;
++    ensure!(frame.len() > 4, "received truncated ATC frame");
++    plist::from_bytes::<Value>(&frame[4..]).context("decoding incoming ATC plist")
++}
++
++pub(crate) fn command_name(value: &Value) -> Option<String> {
++    value
++        .as_dictionary()
++        .and_then(|d| d.get("Command"))
++        .and_then(|v| v.as_string())
++        .map(ToString::to_string)
++}
++
++fn extract_book_asset_ids(value: &Value) -> Vec<String> {
++    let Some(arr) = value
++        .as_dictionary()
++        .and_then(|d| d.get("Params"))
++        .and_then(|v| v.as_dictionary())
++        .and_then(|d| d.get("AssetManifest"))
++        .and_then(|v| v.as_dictionary())
++        .and_then(|d| d.get("Book"))
++        .and_then(|v| v.as_array())
++    else {
++        return Vec::new();
++    };
++    arr.iter()
++        .filter_map(|item| {
++            item.as_dictionary()
++                .and_then(|d| d.get("AssetID"))
++                .and_then(|v| v.as_string())
++                .map(ToString::to_string)
++        })
++        .collect()
++}
++
++pub(crate) fn dict<const N: usize>(entries: [(&str, Value); N]) -> Value {
++    let mut map = Dictionary::new();
++    for (k, v) in entries {
++        map.insert(k.to_string(), v);
++    }
++    Value::Dictionary(map)
++}
++
++pub(crate) fn validate_host_name(host_name: &str) -> Result<()> {
++    ensure!(
++        !host_name.trim().is_empty()
++            && host_name.len() <= 1024
++            && !host_name.chars().any(char::is_control),
++        "host name must contain 1..=1024 bytes of non-control text"
++    );
++    Ok(())
++}
+diff --git a/crates/music-protocol/src/lib.rs b/crates/music-protocol/src/lib.rs
+index 6e8d89a..5cd4944 100644
+--- a/crates/music-protocol/src/lib.rs
++++ b/crates/music-protocol/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Reusable bounded Music protocol, media and catalogue capabilities.
+ //! Observations and encoded operations convey no application execution authority.
++pub mod books;
+ pub mod catalogue;
+ pub mod media;
+ pub mod protocol;
+diff --git a/crates/rustunes/src/cli.rs b/crates/rustunes/src/cli.rs
+index 1180aed..30541ba 100644
+--- a/crates/rustunes/src/cli.rs
++++ b/crates/rustunes/src/cli.rs
+@@ -1,3 +1,4 @@
++mod books_view;
+ mod cache_view;
+ mod change_plan;
+ pub(crate) mod completions;
+@@ -145,6 +146,80 @@ enum MetadataCommand {
+     },
+ }
+ 
++#[derive(Subcommand)]
++enum BooksCommand {
++    /// List USB-synced books (EPUB/PDF) on the phone.
++    List {
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// Send one or more .epub or .pdf files to the phone's Apple Books library.
++    Add {
++        /// Paths to .epub or .pdf files to add.
++        #[arg(required = true, value_name = "FILE")]
++        files: Vec<PathBuf>,
++        #[arg(long, default_value = "rustunes")]
++        host_name: String,
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// Remove specific USB-synced books by Persistent ID (UUID).
++    Remove {
++        /// Persistent ID UUIDs from `rustunes books list`.
++        #[arg(required = true, value_name = "UUID")]
++        uuids: Vec<String>,
++        #[arg(long, default_value = "rustunes")]
++        host_name: String,
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// Remove all USB-synced books from the phone.
++    Clear {
++        #[arg(long, default_value = "rustunes")]
++        host_name: String,
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// List audiobooks on the phone (from MediaLibrary.sqlitedb).
++    ListAudiobooks {
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// Send one or more .m4b/.m4a/.mp3 audiobook chapters to the phone's Books app.
++    AddAudiobook {
++        /// Paths to .m4b, .m4a, or .mp3 chapter files.
++        #[arg(required = true, value_name = "FILE")]
++        files: Vec<PathBuf>,
++        /// Override album/book title for all chapters.
++        #[arg(long)]
++        album: Option<String>,
++        /// Override author/artist for all chapters.
++        #[arg(long)]
++        artist: Option<String>,
++        #[arg(long, default_value = "rustunes")]
++        host_name: String,
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++    /// Remove audiobook chapters from the phone by their Media PID.
++    RemoveAudiobook {
++        /// Signed 64-bit PIDs printed by `books add-audiobook`.
++        #[arg(required = true, allow_hyphen_values = true, value_name = "PID")]
++        pids: Vec<i64>,
++        #[arg(long, default_value = "rustunes")]
++        host_name: String,
++        /// Print machine-readable JSON.
++        #[arg(long)]
++        json: bool,
++    },
++}
++
+ #[derive(Subcommand)]
+ enum ConfigCommand {
+     /// Set the library directory `sync` mirrors and `push` and `pull` default to; without DIR, print it.
+@@ -186,6 +261,11 @@ enum Command {
+         #[command(subcommand)]
+         view: DeviceCommand,
+     },
++    /// List, add, remove, or clear EPUB and PDF books in the stock Apple Books app.
++    Books {
++        #[command(subcommand)]
++        action: BooksCommand,
++    },
+     /// Inspect or prune the local fingerprint cache, without accessing a device.
+     Cache {
+         #[command(subcommand)]
+@@ -892,6 +972,7 @@ fn reaches_phone(command: &Command) -> bool {
+             | Command::Device {
+                 view: DeviceCommand::Info { .. } | DeviceCommand::Check { .. },
+             }
++            | Command::Books { .. }
+             | Command::Init { .. }
+             | Command::Resume { .. }
+             | Command::Sync { .. }
+@@ -1764,6 +1845,61 @@ async fn dispatch(cli: Cli, engine: &engine::Engine) -> Result<ExitCode> {
+                 .await
+                 .context("timed out reading paired Lockdown device information")??;
+         }
++        Command::Books { action } => {
++            let provider = connected_provider().await?;
++            let mut stdout = std::io::stdout().lock();
++            match action {
++                BooksCommand::List { json } => {
++                    books_view::list(&provider, json, &mut stdout).await?;
++                }
++                BooksCommand::Add {
++                    files,
++                    host_name,
++                    json,
++                } => {
++                    books_view::add(&provider, &files, &host_name, json, &mut stdout).await?;
++                }
++                BooksCommand::Remove {
++                    uuids,
++                    host_name,
++                    json,
++                } => {
++                    books_view::remove(&provider, &uuids, &host_name, json, &mut stdout).await?;
++                }
++                BooksCommand::Clear { host_name, json } => {
++                    books_view::clear(&provider, &host_name, json, &mut stdout).await?;
++                }
++                BooksCommand::ListAudiobooks { json } => {
++                    books_view::list_audiobooks(&provider, json, &mut stdout).await?;
++                }
++                BooksCommand::AddAudiobook {
++                    files,
++                    album,
++                    artist,
++                    host_name,
++                    json,
++                } => {
++                    books_view::add_audiobook(
++                        &provider,
++                        &files,
++                        album.as_deref(),
++                        artist.as_deref(),
++                        &host_name,
++                        json,
++                        &mut stdout,
++                    )
++                    .await?;
++                }
++                BooksCommand::RemoveAudiobook {
++                    pids,
++                    host_name,
++                    json,
++                } => {
++                    books_view::remove_audiobook(&provider, &pids, &host_name, json, &mut stdout)
++                        .await?;
++                }
++            }
++        }
+         Command::Probe {
+             seconds,
+             trace_dir,
+diff --git a/crates/rustunes/src/cli/books_view.rs b/crates/rustunes/src/cli/books_view.rs
+new file mode 100644
+index 0000000..4822c2b
+--- /dev/null
++++ b/crates/rustunes/src/cli/books_view.rs
+@@ -0,0 +1,318 @@
++//! CLI handlers for `rustunes books` (`list`, `add`, `remove`, `clear`).
++
++use anyhow::{Context, Result};
++use idevice::provider::IdeviceProvider;
++use music_protocol::books::{
++    self, AudiobookChapter, AudiobookListEntry, BookEntry, BookSyncReport,
++};
++use serde::Serialize;
++use std::io::Write;
++use std::path::PathBuf;
++
++#[derive(Serialize)]
++struct BookRecord<'a> {
++    persistent_id: &'a str,
++    name: &'a str,
++    artist: &'a str,
++    extension: &'a str,
++    mime_type: &'a str,
++    path: &'a str,
++}
++
++impl<'a> From<&'a BookEntry> for BookRecord<'a> {
++    fn from(b: &'a BookEntry) -> Self {
++        Self {
++            persistent_id: &b.persistent_id,
++            name: &b.name,
++            artist: &b.artist,
++            extension: &b.extension,
++            mime_type: &b.mime_type,
++            path: &b.path,
++        }
++    }
++}
++
++#[derive(Serialize)]
++struct BooksListOutput<'a> {
++    count: usize,
++    books: Vec<BookRecord<'a>>,
++}
++
++#[derive(Serialize)]
++struct BooksSyncOutput<'a> {
++    added: Vec<BookRecord<'a>>,
++    removed_ids: &'a [String],
++    total_books: usize,
++}
++
++pub async fn list(provider: &dyn IdeviceProvider, json: bool, out: &mut impl Write) -> Result<()> {
++    let entries = books::list_books(provider).await?;
++    if json {
++        let payload = BooksListOutput {
++            count: entries.len(),
++            books: entries.iter().map(BookRecord::from).collect(),
++        };
++        serde_json::to_writer_pretty(&mut *out, &payload)?;
++        writeln!(out)?;
++        return Ok(());
++    }
++    if entries.is_empty() {
++        writeln!(out, "No USB-synced books found on the device.")?;
++        return Ok(());
++    }
++    writeln!(out, "Books ({}):", entries.len())?;
++    for entry in &entries {
++        if entry.artist.is_empty() {
++            writeln!(
++                out,
++                "  {}  [{}]  {}",
++                entry.persistent_id, entry.extension, entry.name
++            )?;
++        } else {
++            writeln!(
++                out,
++                "  {}  [{}]  {} — {}",
++                entry.persistent_id, entry.extension, entry.name, entry.artist
++            )?;
++        }
++    }
++    Ok(())
++}
++
++pub async fn add(
++    provider: &dyn IdeviceProvider,
++    files: &[PathBuf],
++    host_name: &str,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let trace_dir = temp_trace_dir("add")?;
++    let refs: Vec<&std::path::Path> = files.iter().map(PathBuf::as_path).collect();
++    let res = books::add_books(provider, &refs, host_name, &trace_dir).await;
++    let _ = std::fs::remove_dir_all(&trace_dir);
++    let report = res?;
++    write_sync_report(&report, json, out)
++}
++
++pub async fn list_audiobooks(
++    provider: &dyn IdeviceProvider,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let entries = books::list_audiobooks(provider).await?;
++    if json {
++        #[derive(Serialize)]
++        struct EntryOut<'a> {
++            pid: i64,
++            title: &'a str,
++            artist: &'a str,
++            album: &'a str,
++            track_number: u32,
++            total_time_ms: u64,
++            file_size: u64,
++            location: &'a str,
++        }
++        #[derive(Serialize)]
++        struct ListOut<'a> {
++            count: usize,
++            audiobooks: Vec<EntryOut<'a>>,
++        }
++        let payload = ListOut {
++            count: entries.len(),
++            audiobooks: entries
++                .iter()
++                .map(|e: &AudiobookListEntry| EntryOut {
++                    pid: e.pid,
++                    title: &e.title,
++                    artist: &e.artist,
++                    album: &e.album,
++                    track_number: e.track_number,
++                    total_time_ms: e.total_time_ms,
++                    file_size: e.file_size,
++                    location: &e.location,
++                })
++                .collect(),
++        };
++        serde_json::to_writer_pretty(&mut *out, &payload)?;
++        writeln!(out)?;
++        return Ok(());
++    }
++    if entries.is_empty() {
++        writeln!(out, "No audiobooks found on the device.")?;
++        return Ok(());
++    }
++    writeln!(out, "Audiobooks ({}):", entries.len())?;
++    for e in &entries {
++        writeln!(
++            out,
++            "  {}  [#{}]  {} — {} ({})",
++            e.pid, e.track_number, e.album, e.title, e.artist
++        )?;
++    }
++    Ok(())
++}
++
++pub async fn add_audiobook(
++    provider: &dyn IdeviceProvider,
++    files: &[PathBuf],
++    album: Option<&str>,
++    artist: Option<&str>,
++    host_name: &str,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let trace_dir = temp_trace_dir("audiobook")?;
++    let refs: Vec<&std::path::Path> = files.iter().map(PathBuf::as_path).collect();
++    let res = books::add_audiobooks(provider, &refs, album, artist, host_name, &trace_dir).await;
++    let _ = std::fs::remove_dir_all(&trace_dir);
++    let report = res?;
++    if json {
++        #[derive(Serialize)]
++        struct ChapterOut<'a> {
++            pid: i64,
++            title: &'a str,
++            artist: &'a str,
++            album: &'a str,
++            track_number: u32,
++            ext: &'a str,
++        }
++        #[derive(Serialize)]
++        struct Out<'a> {
++            added_count: usize,
++            chapters: Vec<ChapterOut<'a>>,
++        }
++        let payload = Out {
++            added_count: report.added.len(),
++            chapters: report
++                .added
++                .iter()
++                .map(|c: &AudiobookChapter| ChapterOut {
++                    pid: c.pid,
++                    title: &c.title,
++                    artist: &c.artist,
++                    album: &c.album,
++                    track_number: c.track_number,
++                    ext: &c.ext,
++                })
++                .collect(),
++        };
++        serde_json::to_writer_pretty(&mut *out, &payload)?;
++        writeln!(out)?;
++        return Ok(());
++    }
++    writeln!(out, "Added {} audiobook chapter(s):", report.added.len())?;
++    for ch in &report.added {
++        writeln!(
++            out,
++            "  {}  [{}]  {} — {} ({})",
++            ch.pid, ch.ext, ch.album, ch.title, ch.artist
++        )?;
++    }
++    Ok(())
++}
++
++pub async fn remove_audiobook(
++    provider: &dyn IdeviceProvider,
++    pids: &[i64],
++    host_name: &str,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let trace_dir = temp_trace_dir("remove-audiobook")?;
++    let res = books::remove_audiobooks(provider, pids, host_name, &trace_dir).await;
++    let _ = std::fs::remove_dir_all(&trace_dir);
++    let removed = res?;
++    if json {
++        #[derive(Serialize)]
++        struct Out<'a> {
++            removed_pids: &'a [i64],
++        }
++        serde_json::to_writer_pretty(
++            &mut *out,
++            &Out {
++                removed_pids: &removed,
++            },
++        )?;
++        writeln!(out)?;
++        return Ok(());
++    }
++    writeln!(out, "Removed {} audiobook chapter(s):", removed.len())?;
++    for pid in &removed {
++        writeln!(out, "  {pid}")?;
++    }
++    Ok(())
++}
++
++pub async fn remove(
++    provider: &dyn IdeviceProvider,
++    uuids: &[String],
++    host_name: &str,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let trace_dir = temp_trace_dir("remove")?;
++    let res = books::remove_books(provider, uuids, host_name, &trace_dir).await;
++    let _ = std::fs::remove_dir_all(&trace_dir);
++    let report = res?;
++    write_sync_report(&report, json, out)
++}
++
++pub async fn clear(
++    provider: &dyn IdeviceProvider,
++    host_name: &str,
++    json: bool,
++    out: &mut impl Write,
++) -> Result<()> {
++    let trace_dir = temp_trace_dir("clear")?;
++    let res = books::clear_books(provider, host_name, &trace_dir).await;
++    let _ = std::fs::remove_dir_all(&trace_dir);
++    let report = res?;
++    write_sync_report(&report, json, out)
++}
++
++fn write_sync_report(report: &BookSyncReport, json: bool, out: &mut impl Write) -> Result<()> {
++    if json {
++        let payload = BooksSyncOutput {
++            added: report.added.iter().map(BookRecord::from).collect(),
++            removed_ids: &report.removed_ids,
++            total_books: report.total_books,
++        };
++        serde_json::to_writer_pretty(&mut *out, &payload)?;
++        writeln!(out)?;
++        return Ok(());
++    }
++    if !report.added.is_empty() {
++        writeln!(out, "Added {} book(s):", report.added.len())?;
++        for b in &report.added {
++            writeln!(out, "  {}  [{}]  {}", b.persistent_id, b.extension, b.name)?;
++        }
++    }
++    if !report.removed_ids.is_empty() {
++        writeln!(out, "Removed {} book(s):", report.removed_ids.len())?;
++        for id in &report.removed_ids {
++            writeln!(out, "  {id}")?;
++        }
++    }
++    if report.added.is_empty() && report.removed_ids.is_empty() {
++        writeln!(out, "No book changes needed.")?;
++    }
++    writeln!(
++        out,
++        "Total USB-synced books on device: {}",
++        report.total_books
++    )?;
++    Ok(())
++}
++
++fn temp_trace_dir(op: &str) -> Result<PathBuf> {
++    let dir = std::env::temp_dir().join(format!(
++        "rustunes-books-{op}-{}-{}",
++        std::process::id(),
++        std::time::SystemTime::now()
++            .duration_since(std::time::UNIX_EPOCH)
++            .context("reading system clock")?
++            .as_nanos()
++    ));
++    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
++    Ok(dir)
++}

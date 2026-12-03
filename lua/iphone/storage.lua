@@ -122,8 +122,8 @@ local function load_iphone_apps_data()
 	if attr.modification ~= iphone_apps_cache.mtime then
 		local content = read_file(path)
 		if content and content ~= "" then
-			local ok, decoded = pcall(json.decode, content)
-			if ok and type(decoded) == "table" then
+			local decoded = json.decode(content)
+			if type(decoded) == "table" then
 				iphone_apps_cache.mtime = attr.modification
 				iphone_apps_cache.data = decoded
 			end
@@ -343,4 +343,110 @@ function conky_iphone_music_icon(i)
 	end
 	local data = load_iphone_apps_data()
 	return (type(data.music) == "table" and data.music.icon) or ""
+end
+
+------------------------------------------------------------
+-- Apple Books & Audiobooks (rustunes books)
+------------------------------------------------------------
+
+local function iphone_books_raw(i)
+	local dev = C.get_dev(i)
+	if not dev then
+		return {}
+	end
+	local data = load_iphone_apps_data()
+	return (type(data.books) == "table") and data.books or {}
+end
+
+function conky_iphone_books_count(i)
+	return tonumber(iphone_books_raw(i).count) or 0
+end
+
+function conky_iphone_books_epub_count(i)
+	return tonumber(iphone_books_raw(i).epub_count) or 0
+end
+
+function conky_iphone_books_pdf_count(i)
+	return tonumber(iphone_books_raw(i).pdf_count) or 0
+end
+
+function conky_iphone_books_icon(i)
+	return iphone_books_raw(i).icon or ""
+end
+
+function conky_iphone_book_entry(idx, i)
+	local list = iphone_books_raw(i).books
+	if type(list) ~= "table" then
+		return nil
+	end
+	return list[tonumber(idx) or 1]
+end
+
+function conky_iphone_book_id(idx, i)
+	local e = conky_iphone_book_entry(idx, i)
+	return (e and e.persistent_id) or ""
+end
+
+function conky_iphone_book_name(idx, i)
+	local e = conky_iphone_book_entry(idx, i)
+	return (e and e.name) or ""
+end
+
+function conky_iphone_book_artist(idx, i)
+	local e = conky_iphone_book_entry(idx, i)
+	return (e and e.artist) or ""
+end
+
+function conky_iphone_book_ext(idx, i)
+	local e = conky_iphone_book_entry(idx, i)
+	return (e and e.extension) or ""
+end
+
+function conky_iphone_books_audiobooks_count(i)
+	return tonumber(iphone_books_raw(i).audiobooks_count) or 0
+end
+
+function conky_iphone_books_audiobooks_albums(i)
+	return tonumber(iphone_books_raw(i).audiobooks_albums) or 0
+end
+
+function conky_iphone_books_audiobooks_bytes(i)
+	return tonumber(iphone_books_raw(i).audiobooks_bytes) or 0
+end
+
+function conky_iphone_books_audiobooks_size(i)
+	local b = iphone_books_raw(i)
+	if not b.audiobooks_bytes then
+		return ""
+	end
+	local val, unit = C.split_bytes(b.audiobooks_bytes)
+	return tostring(val) .. " " .. unit
+end
+
+function conky_iphone_audiobook_entry(idx, i)
+	local list = iphone_books_raw(i).audiobooks
+	if type(list) ~= "table" then
+		return nil
+	end
+	return list[tonumber(idx) or 1]
+end
+
+function conky_iphone_audiobook_pid(idx, i)
+	local e = conky_iphone_audiobook_entry(idx, i)
+	return (e and tostring(e.pid)) or ""
+end
+
+function conky_iphone_audiobook_title(idx, i)
+	local e = conky_iphone_audiobook_entry(idx, i)
+	return (e and e.title) or ""
+end
+
+function conky_iphone_audiobook_album(idx, i)
+	local e = conky_iphone_audiobook_entry(idx, i)
+	return (e and e.album) or ""
+end
+
+function conky_iphone_audiobook_artist(idx, i)
+	local e = conky_iphone_audiobook_entry(idx, i)
+	return (e and e.artist) or ""
 end
