@@ -20,10 +20,10 @@ index 0000000..3902836
 +pub use session::{BookSyncReport, add_books, clear_books, list_books, remove_books};
 diff --git a/crates/music-protocol/src/books/audiobook.rs b/crates/music-protocol/src/books/audiobook.rs
 new file mode 100644
-index 0000000..3de4a4b
+index 0000000..ba4d641
 --- /dev/null
 +++ b/crates/music-protocol/src/books/audiobook.rs
-@@ -0,0 +1,933 @@
+@@ -0,0 +1,973 @@
 +//! Audiobook (`.m4b` / `.m4a` / `.mp3`) USB/Wi-Fi sync via the `Media` ATC dataclass
 +//! with `is_audio_book: true` and Grappa `.cig` operation signing.
 +
@@ -745,54 +745,94 @@ index 0000000..3de4a4b
 +        .and_then(|s| s.to_str())
 +        .map(str::to_ascii_lowercase)
 +        .unwrap_or_default();
-+    let audio_format = match ext.as_str() {
-+        "m4b" | "m4a" => 502u64,
-+        "mp3" => 301u64,
++
++    let stem = path
++        .file_stem()
++        .and_then(|s| s.to_str())
++        .unwrap_or("Audiobook");
++    let orig_tagged = lofty::probe::Probe::open(path)
++        .with_context(|| format!("probing {}", path.display()))?
++        .read()
++        .with_context(|| format!("reading tags/audio info from {}", path.display()))?;
++    let orig_tag = orig_tagged
++        .primary_tag()
++        .or_else(|| orig_tagged.first_tag());
++
++    let title = orig_tag
++        .and_then(|t| t.title().map(|s| s.into_owned()))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| stem.to_string());
++    let artist = artist_override
++        .map(ToString::to_string)
++        .or_else(|| orig_tag.and_then(|t| t.artist().map(|s| s.into_owned())))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| "Unknown Author".to_string());
++    let album = album_override
++        .map(ToString::to_string)
++        .or_else(|| orig_tag.and_then(|t| t.album().map(|s| s.into_owned())))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| title.clone());
++    let genre = orig_tag
++        .and_then(|t| t.genre().map(|s| s.into_owned()))
++        .filter(|s| !s.is_empty())
++        .unwrap_or_else(|| "Audiobook".to_string());
++    let track_number = orig_tag.and_then(|t| t.track()).unwrap_or(default_track);
++
++    let (bytes, props_source) = match ext.as_str() {
++        "m4b" | "m4a" => {
++            let bytes = std::fs::read(path)
++                .with_context(|| format!("reading audiobook {}", path.display()))?;
++            ensure!(
++                !bytes.is_empty(),
++                "audiobook file {} is empty",
++                path.display()
++            );
++            (bytes, orig_tagged)
++        }
++        "mp3" => {
++            let tmp_m4b = std::env::temp_dir().join(format!(
++                "rustunes-mp3-to-m4b-{}-{}.m4b",
++                std::process::id(),
++                SystemTime::now()
++                    .duration_since(SystemTime::UNIX_EPOCH)
++                    .unwrap_or_default()
++                    .as_nanos()
++            ));
++            let status = std::process::Command::new("ffmpeg")
++                .args(["-y", "-v", "error", "-i"])
++                .arg(path)
++                .args(["-vn", "-c:a", "aac", "-b:a", "128k", "-f", "ipod"])
++                .arg(&tmp_m4b)
++                .status()
++                .context("running ffmpeg to convert MP3 audiobook to M4B")?;
++            if !status.success() {
++                let _ = std::fs::remove_file(&tmp_m4b);
++                bail!(
++                    "ffmpeg failed converting {} to .m4b (exit {status})",
++                    path.display()
++                );
++            }
++            let bytes = std::fs::read(&tmp_m4b)
++                .with_context(|| format!("reading converted M4B {}", tmp_m4b.display()));
++            let probed = lofty::probe::Probe::open(&tmp_m4b)
++                .and_then(|p| p.read())
++                .with_context(|| format!("probing converted M4B {}", tmp_m4b.display()));
++            let _ = std::fs::remove_file(&tmp_m4b);
++            let bytes = bytes?;
++            ensure!(
++                !bytes.is_empty(),
++                "converted M4B for {} is empty",
++                path.display()
++            );
++            (bytes, probed?)
++        }
 +        _ => bail!(
 +            "unsupported audiobook format '{}' (expected .m4b, .m4a, or .mp3)",
 +            path.display()
 +        ),
 +    };
 +
-+    let bytes =
-+        std::fs::read(path).with_context(|| format!("reading audiobook {}", path.display()))?;
-+    ensure!(
-+        !bytes.is_empty(),
-+        "audiobook file {} is empty",
-+        path.display()
-+    );
-+
-+    let stem = path
-+        .file_stem()
-+        .and_then(|s| s.to_str())
-+        .unwrap_or("Audiobook");
-+    let tagged = lofty::probe::Probe::open(path)
-+        .with_context(|| format!("probing {}", path.display()))?
-+        .read()
-+        .with_context(|| format!("reading tags/audio info from {}", path.display()))?;
-+
-+    let props = tagged.properties();
-+    let tag = tagged.primary_tag().or_else(|| tagged.first_tag());
-+
-+    let title = tag
-+        .and_then(|t| t.title().map(|s| s.into_owned()))
-+        .filter(|s| !s.is_empty())
-+        .unwrap_or_else(|| stem.to_string());
-+    let artist = artist_override
-+        .map(ToString::to_string)
-+        .or_else(|| tag.and_then(|t| t.artist().map(|s| s.into_owned())))
-+        .filter(|s| !s.is_empty())
-+        .unwrap_or_else(|| "Unknown Author".to_string());
-+    let album = album_override
-+        .map(ToString::to_string)
-+        .or_else(|| tag.and_then(|t| t.album().map(|s| s.into_owned())))
-+        .filter(|s| !s.is_empty())
-+        .unwrap_or_else(|| title.clone());
-+    let genre = tag
-+        .and_then(|t| t.genre().map(|s| s.into_owned()))
-+        .filter(|s| !s.is_empty())
-+        .unwrap_or_else(|| "Audiobook".to_string());
-+    let track_number = tag.and_then(|t| t.track()).unwrap_or(default_track);
++    let props = props_source.properties();
 +    let total_time_ms = (props.duration().as_millis() as u64).max(1000);
 +    let sample_rate = props.sample_rate().unwrap_or(44_100) as f64;
 +    let bit_rate = props.audio_bitrate().unwrap_or(65);
@@ -807,8 +847,8 @@ index 0000000..3de4a4b
 +        total_time_ms,
 +        sample_rate,
 +        bit_rate,
-+        audio_format,
-+        ext,
++        audio_format: 502,
++        ext: "m4b".to_string(),
 +        bytes,
 +    })
 +}
