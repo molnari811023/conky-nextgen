@@ -100,12 +100,15 @@ Then refresh and install:
 
 \`\`\`bash
 sudo pacman -Sy
-sudo pacman -S conky-nextgen-git conky-mng python-pyicloud googlefindmytools-git
+sudo pacman -S conky-nextgen-git conky-mng python-pyicloud googlefindmytools-git rustunes_patched
 \`\`\`
 
 ## Included Packages
 
 $PKG_LIST_MD
+
+### Notes
+- **\`rustunes_patched\`**: \`rustunes\` patched with Apple Books (EPUB, PDF) and Audiobooks (\`.m4b\` / \`.m4a\` / \`.mp3\`) USB/Wi-Fi sync (\`rustunes books list|add|remove|clear|list-audiobooks|add-audiobook|remove-audiobook\`), until upstream [fbiba/rustunes#6](https://github.com/fbiba/rustunes/pull/6) is merged.
 EOF
 
 cat > "$STAGE_DIR/index.html" << EOF
@@ -131,6 +134,7 @@ Server = $PAGES_URL/\$arch</pre>
   <ul>
 $PKG_LIST_HTML
   </ul>
+  <p><strong>Note:</strong> <code>rustunes_patched</code> is patched with Apple Books (EPUB, PDF) and Audiobooks sync support (<code>rustunes books ...</code>) until upstream <a href="https://github.com/fbiba/rustunes/pull/6">fbiba/rustunes#6</a> is merged.</p>
 </body>
 </html>
 EOF
