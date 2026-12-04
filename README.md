@@ -13,11 +13,13 @@ supports X11 and Wayland-capable Conky builds.
 ## Engine Requirement: conky-mng
 
 > [!IMPORTANT]
-> Conky NextGen requires the **`conky-mng`** engine (Conky 1.25+ compiled with mouse events, Lua 5.4, and flicker-free X11 window reload). Stock distribution builds (such as Ubuntu's `conky-all` 1.22.x) **do not support mouse events** and will fail.
-> - **Ubuntu / Debian:** A pre-compiled stable `.deb` package is provided in the repository: [`pkg/conky-mng_1.26.3.r4.g1d108ea-1_amd64.deb`](pkg/conky-mng_1.26.3.r4.g1d108ea-1_amd64.deb).
-> - **Arch Linux:** Available via [`pkg/PKGBUILD`](pkg/PKGBUILD) / AUR (`conky-mng-git`).
+> Conky NextGen requires the **`conky-mng`** engine (Conky 1.25+ compiled with mouse events, Lua 5.4, and flicker-free X11 window reload). Stock distribution builds **do not support mouse events** and will fail.
+> - **Supported Distribution — Arch Linux:** Available via [`pkg/PKGBUILD`](pkg/PKGBUILD), AUR (`conky-mng-git`), or the pre-built [`[molnar-repo]`](https://github.com/molnari811023/arch-repo) pacman repository.
 
-## Distribution Support: Ubuntu & Arch Linux / Manjaro
+> [!NOTE]
+> **Ubuntu / Debian support discontinued:** Official Ubuntu/Debian packaging and CI builds have been removed. Sorry — I cannot keep testing across two distributions right now, and I am currently focused on another higher-priority project ([LiTunes](https://github.com/molnari811023/LiTunes)). If you want to use Conky NextGen on Ubuntu/Debian, please clone this repository and build/patch it yourself (see `pkg/build_deb.sh` for reference).
+
+## Distribution Support: Arch Linux / Manjaro (Ubuntu unmaintained)
 
 Conky NextGen provides dual distribution intelligence that automatically adapts widgets to the host operating system without manual reconfiguration:
 
@@ -157,19 +159,13 @@ for another location:
 bash sh/fetch_all.sh Budapest
 ```
 
-### Method 2: Native Packages (`conky-nextgen` — Testing / WIP)
+### Method 2: Arch Linux Package (`conky-nextgen` — PKGBUILD)
 
-> [!WARNING]
+> [!NOTE]
 > **Package status notice:**
-> - The standalone `conky-nextgen` packages were **freshly created today** and are currently in **active testing / unstable (WIP)**. There may still be minor edge cases or packaging bugs.
-> - **Debian / Ubuntu (.deb):** Initial live testing has been completed successfully on Ubuntu 26.04.
-> - **Arch Linux (AUR / PKGBUILD):** The `PKGBUILD` and build scripts are provided in `pkg/aur/`, but **have NOT been tested on live Arch Linux yet**. Testers and community feedback are welcome!
-> - **Rock-solid fallback:** If you encounter any packaging issues, cloning the repository directly (**Method 1**) and launching widgets via `conky -c <widget>.conf` (or `conky -c akarmi.conf`) is completely independent, mature, and guaranteed to work out of the box.
-
-To install and test the Debian/Ubuntu package:
-```bash
-sudo apt install ./pkg/conky-nextgen_1.0.0.*_all.deb
-```
+> - **Arch Linux** is the only actively maintained and tested target. Use [`pkg/PKGBUILD`](pkg/PKGBUILD) / `pkg/build_nextgen_arch.sh` or **Method 3 (`[molnar-repo]`)** below.
+> - **Debian / Ubuntu:** Legacy scripts (`pkg/build_deb.sh`, `sh/fetch_updates_ubuntu.sh`) remain in the repo as reference only and are no longer maintained or tested.
+> - **Fallback:** Cloning the repository directly (**Method 1**) and launching widgets via `conky -c <widget>.conf` works out of the box.
 
 ### Method 3: Arch Linux `pacman` Repository (`[molnar-repo]`)
 
