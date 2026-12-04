@@ -76,7 +76,12 @@ DESTDIR="$STAGE_DIR" cmake --install "$BUILD_DIR"
 rm -f "$STAGE_DIR/usr/lib/libtcp-portmon.a"
 
 # Extra fájlok másolása
-install -vDm 644 "$SRC_DIR/COPYING" "$STAGE_DIR/usr/share/doc/$PKGNAME/copyright"
+for _lic in COPYING LICENSE.BSD LICENSE.md LICENSE; do
+  if [ -f "$SRC_DIR/$_lic" ]; then
+    install -vDm 644 "$SRC_DIR/$_lic" "$STAGE_DIR/usr/share/doc/$PKGNAME/copyright"
+    break
+  fi
+done
 install -vDm 644 "$SRC_DIR/extras/vim/ftdetect/conkyrc.vim" "$STAGE_DIR/usr/share/vim/vimfiles/ftdetect/conkyrc.vim"
 mkdir -p "$STAGE_DIR/usr/share/vim/vimfiles/syntax"
 if [ -f "$STAGE_DIR/usr/share/vim/syntax/conkyrc.vim" ]; then
