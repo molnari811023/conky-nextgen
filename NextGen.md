@@ -533,7 +533,7 @@ Development-only helpers are grouped under `tools/`:
 
 | Tool | Usage |
 |---|---|
-| `tools/list_functions.lua` | `lua tools/list_functions.lua [lua-directory]` |
+| `tools/lua_audit.lua` | `lua tools/lua_audit.lua [dir] [--summary] [--check]` |
 | `tools/string_shorten.lua` | `lua tools/string_shorten.lua` |
 | `tools/string_measure.conf` | `conky -c tools/string_measure.conf` |
 | `tools/lfsdebug.conf` | `conky -c tools/lfsdebug.conf` |
@@ -1872,9 +1872,9 @@ resolves the version using this hierarchy:
 
 local tool_dir = debug.getinfo(1, "S").source:match("@?(.*/)") or "./"
 
-#### `tools/list_functions.lua`
+#### `tools/lua_audit.lua`
 
-tools/list_functions.lua
+tools/lua_audit.lua — audits Lua modules & root widgets (functions, duplicates, pcall check, line counts)
 
 #### `tools/string_measure.lua`
 

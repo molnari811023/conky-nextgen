@@ -178,27 +178,28 @@ end
 local function resolve_inode_owners(wanted_inodes)
     local owners = {}
     if not next(wanted_inodes) then return owners end
+    local my_uid = lfs.attributes("/proc/self", "uid")
 
     for entry in lfs.dir("/proc") do
         if entry:match("^%d+$") then
-            local fd_dir = "/proc/" .. entry .. "/fd"
-            local attr = lfs.attributes(fd_dir, "mode")
-            if attr == "directory" then
-                local ok, iter, dir_obj = pcall(lfs.dir, fd_dir)
-                if ok then
-                    local pid = tonumber(entry)
-                    local comm = nil
-                    for fd in iter, dir_obj do
-                        if fd ~= "." and fd ~= ".." then
-                            local target = lfs.symlinkattributes(fd_dir .. "/" .. fd, "target")
-                            if target then
-                                local inode = target:match("^socket:%[(%d+)%]$")
-                                if inode and wanted_inodes[inode] and not owners[inode] then
-                                    if not comm then
-                                        comm = read_first_line("/proc/" .. entry .. "/comm") or ("pid:" .. entry)
-                                    end
-                                    owners[inode] = { pid = pid, app = comm }
+            local pdir = "/proc/" .. entry
+            local fd_dir = pdir .. "/fd"
+            local fd_attr = lfs.attributes(fd_dir)
+            if fd_attr and fd_attr.mode == "directory"
+                and (not my_uid or fd_attr.uid == my_uid)
+                and (fd_attr.permissions or ""):sub(1, 1) == "r" then
+                local pid = tonumber(entry)
+                local comm = nil
+                for fd in lfs.dir(fd_dir) do
+                    if fd ~= "." and fd ~= ".." then
+                        local target = lfs.symlinkattributes(fd_dir .. "/" .. fd, "target")
+                        if target then
+                            local inode = target:match("^socket:%[(%d+)%]$")
+                            if inode and wanted_inodes[inode] and not owners[inode] then
+                                if not comm then
+                                    comm = read_first_line(pdir .. "/comm") or ("pid:" .. entry)
                                 end
+                                owners[inode] = { pid = pid, app = comm }
                             end
                         end
                     end

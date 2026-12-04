@@ -208,9 +208,8 @@ function conky_mmc_list()
 
     local mounts_by_dev = read_mounts_by_dev()
     local blocks = {}
-    local ok, iter, dir_obj = pcall(lfs.dir, "/sys/block")
-    if ok then
-        for entry in iter, dir_obj do
+    if lfs.attributes("/sys/block", "mode") == "directory" then
+        for entry in lfs.dir("/sys/block") do
             if entry:match("^mmcblk%d+$") then
                 blocks[#blocks + 1] = entry
             end

@@ -58,8 +58,8 @@ local function read_json_file(path)
     local raw = f:read("*a")
     f:close()
     if not raw or raw == "" or not json then return nil end
-    local ok, decoded = pcall(json.decode, raw)
-    if ok and type(decoded) == "table" then return decoded end
+    local decoded = json.decode(raw)
+    if type(decoded) == "table" then return decoded end
     return nil
 end
 

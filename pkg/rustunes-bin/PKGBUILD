@@ -1,0 +1,44 @@
+# Maintainer: István Molnár <molnari811023@gmail.com>
+# Upstream: https://github.com/fbiba/rustunes
+
+pkgname=rustunes-bin
+_pkgname=rustunes
+pkgver=0.3.0
+pkgrel=1
+pkgdesc="Sync your music to the stock iPhone Music app from Linux over USB or Wi-Fi"
+arch=('x86_64')
+url="https://github.com/fbiba/rustunes"
+license=('MIT')
+depends=(
+  'glibc'
+  'usbmuxd'
+  'ffmpeg'
+)
+optdepends=(
+  'libimobiledevice: idevicepair fallback if Trust prompt does not appear'
+)
+provides=("${_pkgname}=${pkgver}")
+conflicts=("${_pkgname}" "${_pkgname}-git")
+source=(
+  "${_pkgname}-${pkgver}-x86_64-unknown-linux-gnu.tar.gz::https://github.com/fbiba/rustunes/releases/download/v${pkgver}/${_pkgname}-${pkgver}-x86_64-unknown-linux-gnu.tar.gz"
+)
+sha256sums=(
+  '3db447c137171f7390127b1c8f15bacaf185124564438e3474354ea0f540748d'
+)
+
+package() {
+  local dir="${srcdir}/${_pkgname}-${pkgver}-x86_64-unknown-linux-gnu"
+  install -Dm755 "${dir}/rustunes" "${pkgdir}/usr/bin/rustunes"
+
+  if [ -f "${dir}/LICENSE" ]; then
+    install -Dm644 "${dir}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  fi
+  if [ -f "${dir}/THIRD_PARTY_LICENSES.txt" ]; then
+    install -Dm644 "${dir}/THIRD_PARTY_LICENSES.txt" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD_PARTY_LICENSES.txt"
+  fi
+
+  # Shell completions
+  "${pkgdir}/usr/bin/rustunes" completions bash | install -Dm644 /dev/stdin "${pkgdir}/usr/share/bash-completion/completions/rustunes"
+  "${pkgdir}/usr/bin/rustunes" completions zsh | install -Dm644 /dev/stdin "${pkgdir}/usr/share/zsh/site-functions/_rustunes"
+  "${pkgdir}/usr/bin/rustunes" completions fish | install -Dm644 /dev/stdin "${pkgdir}/usr/share/fish/vendor_completions.d/rustunes.fish"
+}
