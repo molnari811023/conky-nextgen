@@ -23,7 +23,7 @@ such as Ubuntu's `conky-all` 1.22.x lack mouse events and are not supported.
 | Platform | Engine | NextGen | Status |
 |---|---|---|---|
 | Arch Linux / Manjaro | `conky-mng` (`pkg/PKGBUILD`, pre-built `.pkg.tar.zst`) | `conky-nextgen-git` (`pkg/aur/PKGBUILD`, `pkg/build_nextgen_arch.sh`) | primary platform, actively developed and tested on Arch Linux |
-| Ubuntu / Debian | build `conky-mng` from source | git clone (`~/.conky`) only (`.deb` packaging discontinued) | community / untested (distro-aware update/logo paths remain in code) |
+| Ubuntu / Debian | unsupported | unsupported | removed — feel free to fork and adapt for Ubuntu/Debian |
 
 The framework is distribution-aware where the operating system matters:
 
@@ -62,7 +62,7 @@ python3 sh/designer/main.py
 `~/.conky/tmp`):
 
 ```bash
-sudo apt install ./conky-nextgen_*_all.deb   # Ubuntu / Debian
+sudo pacman -U ./conky-nextgen-git-*.pkg.tar.zst   # Arch / Manjaro
 conky-nextgen fetch all                      # populate the cache
 conky-nextgen start default                  # default suite (+ nvidia when a GPU is present)
 conky-nextgen status

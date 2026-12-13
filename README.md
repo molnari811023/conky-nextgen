@@ -17,7 +17,7 @@ supports X11 and Wayland-capable Conky builds.
 > - **Supported Distribution — Arch Linux:** Available via [`pkg/PKGBUILD`](pkg/PKGBUILD), AUR (`conky-mng-git`), or the pre-built [`[molnar-repo]`](https://github.com/molnari811023/arch-repo) pacman repository.
 
 > [!NOTE]
-> **Ubuntu / Debian packaging discontinued:** Official Ubuntu/Debian `.deb` packaging and CI builds have been removed. Sorry — I cannot keep testing across two distributions right now, and I am currently focused on another higher-priority project ([LiTunes](https://github.com/molnari811023/LiTunes)). However, **simply cloning this repository into `~/.conky` (Method 1 below) still works on Ubuntu/Debian too** — only the pre-built `.deb` packaging is no longer maintained (see `pkg/build_deb.sh` if you want to build/patch a `.deb` yourself).
+> **Arch Linux / Manjaro only (Ubuntu / Debian support removed):** Official Ubuntu/Debian support and `.deb` packaging have been removed — I cannot keep testing across two distributions right now, and I am currently focused on another higher-priority project ([LiTunes](https://github.com/molnari811023/LiTunes)). If you want to run Conky NextGen on Ubuntu/Debian, you are welcome to **fork this repository and adapt it for Ubuntu**.
 
 ## Distribution Support: Arch Linux / Manjaro (Ubuntu unmaintained)
 
@@ -164,7 +164,7 @@ bash sh/fetch_all.sh Budapest
 > [!NOTE]
 > **Package status notice:**
 > - **Arch Linux** is the only actively maintained and tested target. Use [`pkg/PKGBUILD`](pkg/PKGBUILD) / `pkg/build_nextgen_arch.sh` or **Method 3 (`[molnar-repo]`)** below.
-> - **Debian / Ubuntu:** Legacy scripts (`pkg/build_deb.sh`, `sh/fetch_updates_ubuntu.sh`) remain in the repo as reference only and are no longer maintained or tested.
+> - **Debian / Ubuntu:** Unsupported — `.deb` build scripts have been removed. If you need Ubuntu/Debian support, feel free to fork this repository and adapt it for your distribution.
 > - **Fallback:** Cloning the repository directly (**Method 1**) and launching widgets via `conky -c <widget>.conf` works out of the box.
 
 ### Method 3: Arch Linux `pacman` Repository (`[molnar-repo]`)
