@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — Panel Bluetooth Backend (BlueZ bluetoothctl)
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #}}}
 set -eo pipefail
 

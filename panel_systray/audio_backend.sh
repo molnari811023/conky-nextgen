@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — Panel Audio Backend (PipeWire wpctl + PulseAudio pactl)
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #}}}
 set -eo pipefail
 

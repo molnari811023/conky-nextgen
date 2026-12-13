@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — CLI Controller
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #  Description: Command-line manager for Conky NextGen widgets
 #}}}
 set -eo pipefail

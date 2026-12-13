@@ -1,4 +1,4 @@
-# Maintainer: István Molnár <molnari811023@gmail.com>
+# Maintainer: István Molnár <molnaristvan81@proton.me>
 # Based on Arch Linux conky (1.22.3) and AUR conky-git PKGBUILDs
 
 pkgname=conky-mng

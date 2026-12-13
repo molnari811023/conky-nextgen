@@ -1151,7 +1151,7 @@ static int x11_systray_main(int argc, char **argv)
 /*
  * Conky NextGen — Universal Wayland Tasklist Daemon
  * Protocol: wlr-foreign-toplevel-management-unstable-v1
- * Author: István Molnár <molnari811023@gmail.com>
+ * Author: István Molnár <molnaristvan81@proton.me>
  *
  * Works across wlroots / independent Wayland compositors:
  * Sway, Hyprland, Labwc, Wayfire, River, Niri, Miracle.
@@ -1706,7 +1706,7 @@ static int wayland_tasklist_main(int argc, char **argv) {
 
 /*
  * Conky NextGen — Native Wayland PipeWire/PulseAudio Volume Systray Applet
- * Author: István Molnár <molnari811023@gmail.com>
+ * Author: István Molnár <molnaristvan81@proton.me>
  *
  * A lightweight, native Wayland StatusNotifierItem + DBusMenu volume control applet
  * replacing X11-only pasystray/volumeicon and heavyweight kmix:
@@ -2177,7 +2177,7 @@ static int wayland_volume_main(void) {
 
 /*
  * Conky NextGen — Standalone Native Wayland Systray (SNI + DBusMenu + GTK Layer Shell)
- * Author: István Molnár <molnari811023@gmail.com>
+ * Author: István Molnár <molnaristvan81@proton.me>
  *
  * Architecture (modeled on Waybar's SNI + gtk-layer-shell tray):
  * 1. Owns org.kde.StatusNotifierWatcher (or acts as StatusNotifierHost if one exists).

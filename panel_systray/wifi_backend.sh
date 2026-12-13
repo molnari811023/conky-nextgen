@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — Panel Wi-Fi Backend (nmcli + iwd auto-detect)
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #  Description: Unified Wi-Fi status, scan, toggle, and connect helper
 #               supporting both NetworkManager (nmcli) and iwd (iwctl).
 #}}}

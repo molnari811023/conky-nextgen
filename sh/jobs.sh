@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — Background Jobs & Cron/Timer Manager
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #  Description: Manages ~/.config/conky-nextgen/jobs.conf, interval-based
 #               execution, user crontab entry, and systemd --user timer.
 #}}}

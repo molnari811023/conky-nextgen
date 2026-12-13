@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Conky-NextGen Arch Linux Package (.pkg.tar.zst) Builder
-# Maintainer: István Molnár <molnari811023@gmail.com>
+# Maintainer: István Molnár <molnaristvan81@proton.me>
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(readlink -f "$SCRIPT_DIR/..")"
@@ -119,7 +119,7 @@ pkgver = $VERSION
 pkgdesc = Modular Conky theme framework, widget manager, and GTK3 visual designer
 url = https://github.com/molnari811023/conky-nextgen
 builddate = $BUILD_DATE
-packager = István Molnár <molnari811023@gmail.com>
+packager = István Molnár <molnaristvan81@proton.me>
 size = $INSTALLED_SIZE
 arch = any
 license = GPL-3.0-or-later

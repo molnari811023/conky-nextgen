@@ -1,5 +1,5 @@
 # bash completion for conky-nextgen                        -*- shell-script -*-
-# Author: István Molnár <molnari811023@gmail.com>
+# Author: István Molnár <molnaristvan81@proton.me>
 
 _conky_nextgen_available() {
     local dirs=("$HOME/.conky" "$HOME/.config/conky" "." "/usr/share/conky-nextgen")

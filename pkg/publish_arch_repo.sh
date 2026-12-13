@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #{{{
 #  Conky NextGen Framework — Arch Linux Repository Publisher
-#  Author: István Molnár <molnari811023@gmail.com>
+#  Author: István Molnár <molnaristvan81@proton.me>
 #  Description: Collects the latest .pkg.tar.zst packages from pkg/,
 #               builds the pacman repo database via repo-add, and pushes
 #               to https://github.com/molnari811023/arch-repo (GitHub Pages).
@@ -146,7 +146,7 @@ git -C "$STAGE_DIR" add -A
 if git -C "$STAGE_DIR" diff --cached --quiet; then
     echo "==> No changes to publish."
 else
-    git -C "$STAGE_DIR" -c user.name="Molnár István" -c user.email="molnari811023@gmail.com" \
+    git -C "$STAGE_DIR" -c user.name="Molnár István" -c user.email="molnaristvan81@proton.me" \
         commit -m "chore(repo): publish latest Arch packages ($(date +%Y-%m-%d))"
     GIT_TERMINAL_PROMPT=0 git -C "$STAGE_DIR" push -u origin main
     echo "==> Published to $GH_URL"

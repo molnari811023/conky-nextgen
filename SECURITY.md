@@ -7,7 +7,7 @@ If you discover a security or privacy issue in **Conky NextGen** (for example, c
 Report it privately via GitHub Security Advisories:
 - https://github.com/molnari811023/conky-nextgen/security/advisories/new
 
-Or contact the maintainer directly (`molnari811023@gmail.com`).
+Or contact the maintainer directly (`molnaristvan81@proton.me`).
 
 ## Local Data & Privacy Model
 
