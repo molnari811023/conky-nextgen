@@ -1,0 +1,38 @@
+name: Bug report / Desktop test report
+description: Report a bug or share test results from your Linux distro, DE/WM, or display server.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing **Conky NextGen**! Real-world reports across different Linux distros, X11/Wayland sessions, and DE/WMs are very valuable.
+  - type: input
+    id: distro
+    attributes:
+      label: Linux distribution & kernel
+      placeholder: "e.g. Arch Linux / Manjaro / Ubuntu 24.04"
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop Environment / Window Manager & Session Type
+      placeholder: "e.g. MATE (X11) / Hyprland (Wayland) / KDE Plasma (Wayland)"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Anonymized diagnostics (`conky-nextgen doctor`)
+      description: Run `conky-nextgen doctor` (or `./sh/conky-nextgen doctor`) and paste the output below. No hostname, username, or API keys are included.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened & steps to reproduce
+      description: Include any relevant lines from `~/.cache/conky-nextgen/log/<widget>.log`.
+    validations:
+      required: true

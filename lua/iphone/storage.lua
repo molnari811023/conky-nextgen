@@ -122,11 +122,9 @@ local function load_iphone_apps_data()
 	if attr.modification ~= iphone_apps_cache.mtime then
 		local content = read_file(path)
 		if content and content ~= "" then
-			local decoded = json.decode(content)
-			if type(decoded) == "table" then
-				iphone_apps_cache.mtime = attr.modification
-				iphone_apps_cache.data = decoded
-			end
+			local decoded = decode_json_or_fail(content, path)
+			iphone_apps_cache.mtime = attr.modification
+			iphone_apps_cache.data = decoded
 		end
 	end
 	return iphone_apps_cache.data or {}

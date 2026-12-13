@@ -85,7 +85,7 @@ local function gread_j(path)
 	local c = f:read("*all")
 	f:close()
 	if not c or c == "" then return {} end
-	return json.decode(c) or {}
+	return decode_json_or_fail(c, active_path)
 end
 
 G = G or {}

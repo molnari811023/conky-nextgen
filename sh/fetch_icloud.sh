@@ -48,10 +48,21 @@ source "$_SCRIPT_DIR/common.sh"
 ICLOUD_CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/conky-nextgen"
 ICLOUD_CONF="$ICLOUD_CONF_DIR/icloud.conf"
 ICLOUD_COOKIE_STORE="${PYICLOUD_SESSION_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pyicloud}"
-ICLOUD_TMP_COOKIES="/tmp/pyicloud/${USER:-$(id -un)}"
+ICLOUD_TMP_COOKIES="${XDG_RUNTIME_DIR:-/tmp}/pyicloud/${USER:-$(id -un)}"
 
-[ -f "$ICLOUD_CONF" ] && source "$ICLOUD_CONF"
-[ -f "$HOME/.conky/icloud.conf" ] && source "$HOME/.conky/icloud.conf"
+_safe_source_conf() {
+	local f="$1"
+	[ -f "$f" ] || return 0
+	if [ -n "$(find "$f" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
+		log "[warn] refusing to source group/world-writable config: $f (run: chmod 600 '$f')"
+		return 1
+	fi
+	# shellcheck source=/dev/null
+	source "$f"
+}
+
+_safe_source_conf "$ICLOUD_CONF"
+_safe_source_conf "$HOME/.conky/icloud.conf"
 
 ICLOUD_USERNAME="${ICLOUD_USERNAME:-}"
 ICLOUD_CALENDAR_DAYS="${ICLOUD_CALENDAR_DAYS:-14}"
@@ -199,7 +210,7 @@ icloud_play_sound() {
 	local target_idx="${1:-1}"
 	python3 -c "import pyicloud" >/dev/null 2>&1 || return 1
 	sync_cookies_in
-	python3 - "$ICLOUD_USERNAME" "$ICLOUD_COOKIE_STORE" "$target_idx" "${ICLOUD_PASSWORD_B64:-}" <<'PYEOF'
+	ICLOUD_PASSWORD_B64="${ICLOUD_PASSWORD_B64:-}" python3 - "$ICLOUD_USERNAME" "$ICLOUD_COOKIE_STORE" "$target_idx" <<'PYEOF'
 import sys
 import os
 import base64
@@ -208,7 +219,7 @@ from pyicloud import PyiCloudService
 username = sys.argv[1]
 cookie_dir = sys.argv[2]
 target_idx = max(1, int(sys.argv[3]))
-pw_b64 = sys.argv[4] if len(sys.argv) > 4 else ""
+pw_b64 = os.environ.get("ICLOUD_PASSWORD_B64", "")
 
 if not username:
     sys.exit(1)
@@ -254,15 +265,14 @@ fetch_icloud() {
 		prev_json="$HOME/.conky/tmp/icloud.json"
 	fi
 
-	if timeout "$ICLOUD_TIMEOUT" python3 - \
+	if ICLOUD_PASSWORD_B64="${ICLOUD_PASSWORD_B64:-}" timeout "$ICLOUD_TIMEOUT" python3 - \
 		"$ICLOUD_USERNAME" \
 		"$ICLOUD_COOKIE_STORE" \
 		"$prev_json" \
 		"$TMP_DIR/icloud.json.tmp" \
 		"$ICLOUD_CALENDAR_DAYS" \
 		"$force_map" \
-		"$TMP_DIR/iphone_map.png" \
-		"${ICLOUD_PASSWORD_B64:-}" <<'PYEOF' 2>"$TMP_DIR/icloud.err"
+		"$TMP_DIR/iphone_map.png" <<'PYEOF' 2>"$TMP_DIR/icloud.err"
 import sys
 import os
 import json
@@ -282,7 +292,7 @@ out_json_path = sys.argv[4]
 cal_days = int(sys.argv[5])
 force_map = int(sys.argv[6]) == 1
 map_png_path = sys.argv[7]
-pw_b64 = sys.argv[8] if len(sys.argv) > 8 else ""
+pw_b64 = os.environ.get("ICLOUD_PASSWORD_B64", "")
 
 prev_data = {}
 if os.path.isfile(prev_json_path):
@@ -789,7 +799,7 @@ PYEOF
 
 icloud_drive_list() {
 	sync_cookies_in
-	python3 - "$ICLOUD_USERNAME" "$ICLOUD_COOKIE_STORE" "${ICLOUD_PASSWORD_B64:-}" "$@" <<'PYEOF'
+	ICLOUD_PASSWORD_B64="${ICLOUD_PASSWORD_B64:-}" python3 - "$ICLOUD_USERNAME" "$ICLOUD_COOKIE_STORE" "$@" <<'PYEOF'
 import sys
 import os
 import base64
@@ -797,7 +807,7 @@ from pyicloud import PyiCloudService
 
 username = sys.argv[1].strip()
 cookie_dir = sys.argv[2]
-pw_b64 = sys.argv[3] if len(sys.argv) > 3 else ""
+pw_b64 = os.environ.get("ICLOUD_PASSWORD_B64", "")
 
 if not username:
     print("[error] ICLOUD_USERNAME is not configured in icloud.conf!")

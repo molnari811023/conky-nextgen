@@ -58,9 +58,7 @@ local function read_json_file(path)
     local raw = f:read("*a")
     f:close()
     if not raw or raw == "" or not json then return nil end
-    local decoded = json.decode(raw)
-    if type(decoded) == "table" then return decoded end
-    return nil
+    return decode_json_or_fail(raw, path)
 end
 
 local function apply_sub_cache(node)

@@ -1,0 +1,12 @@
+# Conky NextGen Designer — Python dependencies
+#
+# Recommended on Arch Linux (system packages):
+#   sudo pacman -S python python-gobject python-cairo python-pillow gtk3
+#
+# Recommended on Ubuntu / Debian (system packages):
+#   sudo apt install python3 python3-gi python3-gi-cairo python3-pil gir1.2-gtk-3.0
+#
+# For pip / virtualenv installs (requires system GTK3 + gobject-introspection headers):
+PyGObject>=3.46
+pycairo>=1.24
+Pillow>=10.0

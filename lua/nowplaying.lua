@@ -65,12 +65,11 @@ local function load()
 	end
 	local content = f:read("*a")
 	f:close()
-	local data = json.decode(content)
-	if type(data) == "table" then
-		cache = data
-	else
+	if not content or content == "" then
 		cache = {}
+		return
 	end
+	cache = decode_json_or_fail(content, path)
 end
 
 function conky_nowplaying_player()

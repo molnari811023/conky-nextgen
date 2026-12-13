@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lua-and-shell:
+    name: Lua Syntax, Fail-Fast Audit & Shell
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua and shellcheck
+        run: sudo apt-get update && sudo apt-get install -y lua5.4 shellcheck
+
+      - name: Check Lua syntax (luac5.4 -p)
+        run: |
+          find lua -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          for f in *.lua; do
+            [ -f "$f" ] && luac5.4 -p "$f"
+          done
+
+      - name: Enforce zero pcall/xpcall policy (fail-fast)
+        run: |
+          if grep -rnE '\b(x?pcall)\s*\(' lua/ *.lua; then
+            echo "ERROR: pcall/xpcall is forbidden by the fail-fast policy"
+            exit 1
+          fi
+
+      - name: Check Bash syntax (bash -n)
+        run: |
+          bash -n sh/conky-nextgen
+          for s in sh/*.sh; do
+            [ -f "$s" ] && bash -n "$s"
+          done
+
+      - name: Run shellcheck (advisory)
+        continue-on-error: true
+        run: shellcheck -S warning sh/conky-nextgen sh/*.sh
+
+  python-designer:
+    name: Designer Python Syntax & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Byte-compile Designer Python files
+        run: |
+          find sh/designer -name '*.py' -print0 | xargs -0 python3 -m py_compile

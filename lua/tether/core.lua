@@ -90,9 +90,12 @@ function M.get_config()
 		if home == "" or not json then
 			return {}
 		end
-		local bt_raw = read_file(home .. "/.config/tether/bluetooth.json")
-		local bt_cfg = (bt_raw and bt_raw ~= "") and json.decode(bt_raw) or {}
-		return type(bt_cfg) == "table" and bt_cfg or {}
+		local bt_path = home .. "/.config/tether/bluetooth.json"
+		local bt_raw = read_file(bt_path)
+		if not bt_raw or bt_raw == "" then
+			return {}
+		end
+		return decode_json_or_fail(bt_raw, bt_path)
 	end)
 end
 

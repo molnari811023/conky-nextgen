@@ -69,8 +69,7 @@ function ICLOUD.populate()
 		icloud_cache_storage = {}
 		return
 	end
-	local decoded = json.decode(c)
-	icloud_cache_storage = (type(decoded) == "table") and decoded or {}
+	icloud_cache_storage = decode_json_or_fail(c, path)
 end
 
 function load_icloud_data()

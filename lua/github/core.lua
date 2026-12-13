@@ -57,13 +57,11 @@ function github_load()
             local raw = f:read("*a")
             f:close()
             if raw and raw ~= "" and json then
-                local decoded = json.decode(raw)
-                if type(decoded) == "table" then
-                    decoded.repos = decoded.repos or {}
-                    decoded.by_repo = decoded.by_repo or {}
-                    _cache.mtime = attr.modification
-                    _cache.data = decoded
-                end
+                local decoded = decode_json_or_fail(raw, path)
+                decoded.repos = decoded.repos or {}
+                decoded.by_repo = decoded.by_repo or {}
+                _cache.mtime = attr.modification
+                _cache.data = decoded
             end
         end
     end

@@ -22,8 +22,8 @@ such as Ubuntu's `conky-all` 1.22.x lack mouse events and are not supported.
 
 | Platform | Engine | NextGen | Status |
 |---|---|---|---|
-| Ubuntu / Debian | `conky-mng_*_amd64.deb` (`pkg/build_deb.sh`) | `conky-nextgen_*_all.deb` (`pkg/build_nextgen_deb.sh`) | developed and tested on Ubuntu 26.04 |
-| Arch Linux / Manjaro | `conky-mng` (`pkg/PKGBUILD`) | `conky-nextgen-git` (`pkg/aur/PKGBUILD`, `pkg/build_nextgen_arch.sh`) | the Arch code paths are kept, but the Arch package has not been re-tested on a live Arch system since the Ubuntu work |
+| Arch Linux / Manjaro | `conky-mng` (`pkg/PKGBUILD`, pre-built `.pkg.tar.zst`) | `conky-nextgen-git` (`pkg/aur/PKGBUILD`, `pkg/build_nextgen_arch.sh`) | primary platform, actively developed and tested on Arch Linux |
+| Ubuntu / Debian | build `conky-mng` from source | git clone (`~/.conky`) only (`.deb` packaging discontinued) | community / untested (distro-aware update/logo paths remain in code) |
 
 The framework is distribution-aware where the operating system matters:
 

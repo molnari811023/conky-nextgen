@@ -329,8 +329,7 @@ function M.load_persisted_udid(udid)
 		if not raw or raw == "" then
 			return {}
 		end
-		local d = json.decode(raw)
-		return type(d) == "table" and d or {}
+		return decode_json_or_fail(raw, p)
 	end)
 end
 

@@ -39,6 +39,21 @@ imlib2 = require("imlib2")
 lfs = require("lfs")
 json = require("dkjson")
 
+function decode_json_or_fail(raw, path)
+    local data, pos, err = json.decode(raw)
+    if type(data) ~= "table" then
+        error(
+            ("bad JSON in %s (byte %s): %s"):format(
+                tostring(path or "<unknown>"),
+                tostring(pos),
+                tostring(err)
+            ),
+            0
+        )
+    end
+    return data
+end
+
 -- ═══ CORE ═══
 require("core.theme_engine")
 require("core.plasma")

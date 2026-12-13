@@ -60,9 +60,8 @@ mkdir -p "$CONFIG_DIR"
 
 if [ ! -f "$UA_FILE" ]; then
 	if [ ! -t 0 ]; then
-		_host=$(cat /proc/sys/kernel/hostname 2>/dev/null || hostname 2>/dev/null || echo "unknown-host")
-		UA_INPUT="ConkyNG-${_host}-$(date +%s)"
-		echo "[setup] Auto-generated UA: $UA_INPUT"
+		UA_INPUT="$DEFAULT_UA"
+		echo "[setup] Using default UA: $UA_INPUT"
 	else
 		echo "[setup] No User-Agent found. Example: MyConky/1.0"
 		read -r -p "User-Agent: " UA_INPUT
@@ -83,3 +82,4 @@ urlencode() {
 }
 
 mkdir -p "$TMP_DIR"
+chmod 700 "$TMP_DIR" 2>/dev/null || true

@@ -67,8 +67,7 @@ function ANTIGRAVITY.populate()
 		agy_cache_storage = {}
 		return
 	end
-	local decoded = json.decode(c)
-	agy_cache_storage = (type(decoded) == "table") and decoded or {}
+	agy_cache_storage = decode_json_or_fail(c, path)
 end
 
 function load_antigravity_data()

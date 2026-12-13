@@ -34,6 +34,8 @@ cp -a "$PROJECT_DIR/icons" "$STAGE_DIR/usr/share/conky-nextgen/"
 cp -a "$PROJECT_DIR/images" "$STAGE_DIR/usr/share/conky-nextgen/"
 cp -a "$PROJECT_DIR/language" "$STAGE_DIR/usr/share/conky-nextgen/"
 cp -a "$PROJECT_DIR/sh" "$STAGE_DIR/usr/share/conky-nextgen/"
+cp -a "$PROJECT_DIR/tools" "$STAGE_DIR/usr/share/conky-nextgen/"
+make -C "$PROJECT_DIR/panel_systray" clean >/dev/null
 make -C "$PROJECT_DIR/panel_systray" >/dev/null
 cp -a "$PROJECT_DIR/panel_systray" "$STAGE_DIR/usr/share/conky-nextgen/"
 rm -f "$STAGE_DIR/usr/share/conky-nextgen/panel_systray/test_dock"
@@ -45,6 +47,7 @@ cp -a "$PROJECT_DIR"/*.lua "$STAGE_DIR/usr/share/conky-nextgen/"
 [ -f "$PROJECT_DIR/nd.svg" ] && cp -a "$PROJECT_DIR/nd.svg" "$STAGE_DIR/usr/share/conky-nextgen/"
 [ -f "$PROJECT_DIR/NextGen.md" ] && cp -a "$PROJECT_DIR/NextGen.md" "$STAGE_DIR/usr/share/conky-nextgen/"
 [ -f "$PROJECT_DIR/README.md" ] && cp -a "$PROJECT_DIR/README.md" "$STAGE_DIR/usr/share/conky-nextgen/"
+[ -f "$PROJECT_DIR/LICENSE" ] && cp -a "$PROJECT_DIR/LICENSE" "$STAGE_DIR/usr/share/conky-nextgen/"
 echo "$VERSION" > "$STAGE_DIR/usr/share/conky-nextgen/VERSION"
 
 find "$STAGE_DIR/usr/share/conky-nextgen" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true

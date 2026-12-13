@@ -91,7 +91,8 @@ function read_j(path)
 	if not f then return {} end
 	local c = f:read("*all")
 	f:close()
-	return json.decode(c) or {}
+	if not c or c == "" then return {} end
+	return decode_json_or_fail(c, active_path)
 end
 
 W = W or { weather = {}, air = {}, city = {}, moon = {}, sun = {} }
