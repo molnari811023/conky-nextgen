@@ -47,7 +47,7 @@ source "$_SCRIPT_DIR/common.sh"
 
 ICLOUD_CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/conky-nextgen"
 ICLOUD_CONF="$ICLOUD_CONF_DIR/icloud.conf"
-ICLOUD_COOKIE_STORE="${XDG_DATA_HOME:-$HOME/.local/share}/conky-nextgen/pyicloud"
+ICLOUD_COOKIE_STORE="${PYICLOUD_SESSION_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pyicloud}"
 ICLOUD_TMP_COOKIES="/tmp/pyicloud/${USER:-$(id -un)}"
 
 [ -f "$ICLOUD_CONF" ] && source "$ICLOUD_CONF"

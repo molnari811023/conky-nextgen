@@ -115,7 +115,7 @@ Conky NextGen extends system monitoring beyond desktop hardware, integrating mob
 > **Status:** Backend telemetry & data engine 100% complete and verified; Cairo/Lua widget UI in final polish (`apple.conf` / `apple.lua`).
 
 - **Live Find My GPS & Dynamic Maps:** Real-time device positioning via secure iCloud session with automated reverse geocoding (street, city, postal code) and dynamic OpenStreetMap 512×512 tile rendering (`tmp/iphone_map.png`) featuring a glowing radar beacon.
-- **Persistent Auth & Security:** Automated SRP6a and Apple 2FA token caching (`~/.local/share/conky-nextgen/pyicloud/`) requiring zero recurring browser logins.
+- **Persistent Auth & Security:** Automated SRP6a and Apple 2FA token caching (`~/.local/share/pyicloud/`) requiring zero recurring browser logins.
 - **iCloud Storage Analytics:** Real-time quota breakdown (Total, Used, Free, percentage) and category-level storage visualization (Backups, Photos, Documents, Messages, Mail).
 - **Dual-Path Hardware Telemetry:**
   - **Wired (USB 3.2 Gen 2 / USB 2.0):** Hardware speed negotiation, battery level, charging state, and kernel `ipheth` tethering detection via `usbmuxd` / `libimobiledevice`.
