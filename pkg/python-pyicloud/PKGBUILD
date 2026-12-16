@@ -3,10 +3,10 @@
 
 pkgname=python-pyicloud
 _name=pyicloud
-pkgver=2026.12.0
+pkgver=2026.12.3
 _srp_ver=1.0.22
 _tinyhtml_ver=1.3.0
-pkgrel=2
+pkgrel=1
 pkgdesc="Python library and CLI to interact with Apple iCloud webservices (SRP6a + 2FA + Find My + CloudKit)"
 arch=('any')
 url="https://github.com/timlaing/pyicloud"
@@ -51,19 +51,12 @@ source=(
   "https://files.pythonhosted.org/packages/source/${_name::1}/${_name}/${_name}-${pkgver}.tar.gz"
   "https://files.pythonhosted.org/packages/source/s/srp/srp-${_srp_ver}.tar.gz"
   "https://files.pythonhosted.org/packages/source/t/tinyhtml/tinyhtml-${_tinyhtml_ver}.tar.gz"
-  "fix-contacts-and-reminders-cli.patch"
 )
 sha256sums=(
-  '3475c49bde6475b7f39d3b3a8e1544558915a8eb29cc19d509d054e540e91851'
+  '29a5ae7949a037fa2495983e5ddf097e8def0a810d0fcd25843971d898a0dbf2'
   'f330d0ec7387e2ac8577487b164963155d4a031bca6e2024f1b0930eb92baa5d'
   '457f2683a22051ac48674e00d978f39098344546da7276a0aaef467380d3bb53'
-  'c97ce7c4439676a217d52dc6a05a127e5c99fe07eed693261a844f6c2bae8f3a'
 )
-
-prepare() {
-  cd "${srcdir}/${_name}-${pkgver}"
-  patch -Np1 -i "${srcdir}/fix-contacts-and-reminders-cli.patch"
-}
 
 build() {
   cd "${srcdir}/srp-${_srp_ver}"
