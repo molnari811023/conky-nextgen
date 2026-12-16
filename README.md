@@ -96,6 +96,7 @@ Conky NextGen combines ideas from several standalone Linux desktop tools into a 
 * **Kodi Open-Meteo Addon** — Multi-source weather, astronomy, air-quality, and radar-tile data pipeline, plus the lightweight Lua `get_tr` translation helper (replacing runtime gettext bindings).
 * **Neovim** — Strict Lua module separation (`lua/core/`, `lua/draw/`, `lua/hardware/`, `lua/iphone/`, `lua/tether/`, etc.) with thin facade entrypoints.
 * **GNOME Baobab & KDE Filelight** — Hierarchical `sunburst` and `treemap` Cairo drawers *(Experimental)* paired with safe filesystem traversal that skips unreadable paths and virtual filesystems.
+* **[sptlrx](https://github.com/raitonoberu/sptlrx)** — Served as the foundation and inspiration for the synchronized live lyrics module (`lyrics.conf`, `lua/lyrics.lua`, `lua/lyrics_daemon.lua`, `lua/draw/lyrics.lua`), tracking active MPRIS playback and displaying time-synced lyrics directly on the desktop.
 
 ### Optional Ecosystem & Telemetry Backends
 
